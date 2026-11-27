@@ -50,15 +50,34 @@ class DownloadCompleteController(BaseController):
         FFLEvent.receiptCreated.trigger(downloadId=data['peerId'], connectionType='webrtc', clientInfo=clientInfo)
         return 'webrtc'
 
-    def acknowledgeHttpCompletion(self, downloadId: str, clientInfo: dict):
+    @staticmethod
+    def _parseReceivedBytes(value) -> Optional[int]:
+        """The byte count a client reported in /complete, or None if it reported no usable one.
+
+        Untrusted JSON: anything but a positive integer is treated as not reported. The browser
+        sends 0 when it does not know the total size.
+        """
+        if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+            return None
+
+        return value
+
+    def acknowledgeHttpCompletion(self, downloadId: str, receivedBytes, clientInfo: dict):
         """Acknowledge an HTTP relay completion. Must be called AFTER the /complete
         response has been sent — acknowledging may unblock a file-serving thread
         that shuts the connection down, which must never race the response write.
         """
-        ackStatus = self.session.httpDownloadCompletionStore.acknowledge(downloadId)
+        receivedBytes = self._parseReceivedBytes(receivedBytes)
+        ackStatus = self.session.httpDownloadCompletionStore.acknowledge(downloadId, receivedBytes)
         if ackStatus == 'accepted':
             logger.debug(f"HTTP download complete ACK received for {downloadId[:8]}")
             FFLEvent.receiptCreated.trigger(downloadId=downloadId, connectionType='http', clientInfo=clientInfo)
+        elif ackStatus == 'incomplete':
+            # Not a receipt: the client finished without the whole file.
+            logger.warning(
+                f"HTTP download complete ACK for {downloadId[:8]} reports {receivedBytes} bytes received, "
+                "which does not match the file size; not recorded as a receipt"
+            )
         elif ackStatus == 'duplicate':
             logger.debug(f"HTTP download complete ACK duplicate ignored for {downloadId[:8]}")
         else:
@@ -102,4 +121,4 @@ class DownloadCompleteView(BaseView):
         # Acknowledge AFTER sending the response so the file-serving thread (which may call
         # _forceShutdown) cannot race the response delivery and close the connection first.
         if downloadId:
-            controller.acknowledgeHttpCompletion(downloadId, clientInfo)
+            controller.acknowledgeHttpCompletion(downloadId, data.get('receivedBytes'), clientInfo)

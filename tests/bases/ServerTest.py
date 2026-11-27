@@ -202,22 +202,22 @@ class HTTPDownloadCompletionStoreTest(unittest.TestCase):
     def testFirstAckSignalsWaiter(self):
         store = HTTPDownloadCompletionStore()
         downloadId = 'download-1'
-        store.register(downloadId)
+        store.register(downloadId, 123)
 
-        self.assertEqual(store.acknowledge(downloadId), 'accepted')
-        self.assertTrue(store.wait(downloadId, timeout=0))
+        self.assertEqual(store.acknowledge(downloadId, 123), 'accepted')
+        self.assertTrue(store.wait(downloadId))
 
     def testDuplicateAckIsIgnored(self):
         store = HTTPDownloadCompletionStore()
         downloadId = 'download-2'
-        store.register(downloadId)
+        store.register(downloadId, 123)
 
-        self.assertEqual(store.acknowledge(downloadId), 'accepted')
-        self.assertEqual(store.acknowledge(downloadId), 'duplicate')
+        self.assertEqual(store.acknowledge(downloadId, 123), 'accepted')
+        self.assertEqual(store.acknowledge(downloadId, 123), 'duplicate')
 
     def testUnknownAckReturnsUnknown(self):
         store = HTTPDownloadCompletionStore()
-        self.assertEqual(store.acknowledge('missing-download'), 'unknown')
+        self.assertEqual(store.acknowledge('missing-download', 123), 'unknown')
 
 
 class DownloadProgressStoreTest(unittest.TestCase):
@@ -271,7 +271,7 @@ class DownloadCompleteHandlerTest(unittest.TestCase):
         view = DownloadCompleteView(handler=handler)
         controller = DownloadCompleteController(handler.session)
         downloadId = 'download-3'
-        handler.session.httpDownloadCompletionStore.register(downloadId)
+        handler.session.httpDownloadCompletionStore.register(downloadId, 123)
 
         with mock.patch('bases.views.DownloadComplete.FFLEvent.receiptCreated.trigger') as triggerMock, \
              mock.patch.object(handler, 'sendHTTPResult') as sendMock:

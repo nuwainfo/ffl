@@ -232,6 +232,29 @@ class EncryptionMetaStorage:
 
         return [{'chunkIndex': idx, 'tag': tag} for idx, tag in sorted(tagDict.items())]
 
+    def loadRange(self, streamId, startChunk, count):
+        """Load the tags of chunks [startChunk, startChunk + count), sorted by chunk_index.
+
+        A client fetches tags batch by batch over the whole download, so this costs
+        O(min(count, stored tags)) instead of copying and sorting every stored tag per batch.
+        """
+        endChunk = startChunk + count
+        with self._lock:
+            tagDict = self._storage.get(streamId)
+            if not tagDict:
+                return []
+
+            if count <= len(tagDict):
+                return [
+                    {'chunkIndex': idx, 'tag': tagDict[idx]} for idx in range(startChunk, endChunk) if idx in tagDict
+                ]
+
+            # count comes from the client: when it exceeds the stored tags, filter them instead of
+            # walking a range that may be huge.
+            selectedTags = {idx: tag for idx, tag in tagDict.items() if startChunk <= idx < endChunk}
+
+        return [{'chunkIndex': idx, 'tag': tag} for idx, tag in sorted(selectedTags.items())]
+
     def exists(self, streamId):
         """Check if stream exists"""
         with self._lock:
@@ -706,6 +729,19 @@ class E2EEManager:
             list: Sorted list of tag metadata
         """
         return self.encryptionMetaStorage.load(streamId)
+
+    def getTagsInRange(self, streamId, startChunk, count):
+        """Get encryption tags of chunks [startChunk, startChunk + count) for a stream
+
+        Args:
+            streamId: Stream identifier
+            startChunk: First chunk index
+            count: Number of chunk indices to cover
+
+        Returns:
+            list: Sorted list of tag metadata for the chunks in range that have a tag
+        """
+        return self.encryptionMetaStorage.loadRange(streamId, startChunk, count)
 
     def getContext(self, fileName, fileSize):
         """Get E2EE context for encryption operations

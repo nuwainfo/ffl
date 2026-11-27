@@ -42,6 +42,8 @@ class StatusController(BaseController):
         records the event. The call is fired in a daemon thread so it never delays
         the /status response.
         """
+        # A polling client is still downloading: keep any pending /complete wait going.
+        self.session.httpDownloadCompletionStore.recordClientActivity()
         uid = self.session.uid
 
         for info in self.session.downloadProgressStore.getStalledDownloads():

@@ -615,7 +615,7 @@ class DownloadHandler(AuthMixin, ViewsMixin, SessionSSEMixin, SimpleHTTPRequestH
         # client ACKs — only for requests that represent a whole logical download.
         # See _isLogicalCompletionRequest for why bounded Range segments are excluded.
         if isLogicalCompletionRequest:
-            self.session.httpDownloadCompletionStore.register(self._downloadId)
+            self.session.httpDownloadCompletionStore.register(self._downloadId, size)
 
         # Get client information
         userAgent = self.headers.get('User-Agent', 'Unknown')
@@ -673,16 +673,17 @@ class DownloadHandler(AuthMixin, ViewsMixin, SessionSSEMixin, SimpleHTTPRequestH
         Prevents server.shutdown() (triggered by doAfterDownload) from racing
         the relay/tunnel that is still draining buffered bytes to the client.
 
-        FFL clients (browser, CLI) send /complete immediately after receiving all
-        bytes, so the wait resolves in milliseconds. Non-FFL clients (curl, wget)
-        never send /complete — the short timeout lets the server proceed quickly
-        without hanging.
+        FFL clients (browser, CLI) send /complete after receiving all bytes, which
+        can be long after the sender's last write (relay buffers, E2EE tag fetches,
+        a slow stdout consumer); the wait lasts while they keep polling the share.
+        Non-FFL clients (curl, wget) never send /complete and never poll, so the
+        wait ends after a short idle period. See HTTPDownloadCompletionStore.
         """
-        completed = self.session.httpDownloadCompletionStore.wait(self._downloadId, timeout=5)
+        completed = self.session.httpDownloadCompletionStore.wait(self._downloadId)
         if not completed:
             logger.debug(
                 f"HTTP download complete ACK not received for {self._downloadId[:8]} "
-                "(non-FFL client or slow relay), proceeding"
+                "(non-FFL client, idle client or max wait reached), proceeding"
             )
 
     def _getDownloadDebugOptions(self, args):

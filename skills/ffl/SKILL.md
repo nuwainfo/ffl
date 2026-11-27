@@ -76,7 +76,7 @@ ffl https://ffl.link/xxxx --recipient-auth pubkey --recipient-private-key alice.
 ### Account / misc
 ```bash
 ffl register / ffl login / ffl status / ffl logout / ffl upgrade / ffl --version
---cli  --log-level LEVEL  --proxy URL  --hook URL
+--cli  --log-level LEVEL  --log-file FILE  --proxy URL  --hook URL
 ```
 
 ---

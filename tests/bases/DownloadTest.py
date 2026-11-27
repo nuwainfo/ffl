@@ -18,11 +18,15 @@
 # limitations under the License.
 
 import os
+import re
 import json
+import math
 import time
 import threading
 import unittest
 import http.server
+
+import requests
 
 from bases.Download import FFLDownloader
 from ..CoreTestBase import FastFileLinkTestBase
@@ -932,6 +936,140 @@ class GenericURLDownloadTest(FastFileLinkTestBase):
         requestedPaths = CatchAllHTTPHandler.requestedPaths
         self.assertFalse(any(path.endswith('/status') for path in requestedPaths),
                          f"Generic URLs have no /status endpoint, requested: {requestedPaths}")
+
+    def testNonJSONStatusPageReportsNoServerError(self):
+        """A /status answered 200 with HTML (proxy, captive portal) used to raise
+        "'str' object has no attribute 'get'", masking the real transport error."""
+        baseURL = f"http://127.0.0.1:{self.httpServer.server_port}/abc123"
+
+        serverError = FFLDownloader(loggerCallback=lambda message: None)._fetchServerErrorFromStatus(baseURL, {})
+
+        self.assertIsNone(serverError)
+        self.assertIn('/abc123/status', CatchAllHTTPHandler.requestedPaths)
+
+
+class HTTPDownloadCompletionAckTest(FastFileLinkTestBase):
+    """With --max-downloads 1 the sender used to wait only 5s for the client's /complete ACK after
+    its last write, then shut down while a slow --stdout receiver was still decrypting relay-buffered
+    data: the receiver's next /e2ee/tags fetch timed out and the stream was truncated. The sender must
+    hold the share while the receiver is still active."""
+
+    HTTP_ONLY_ENV = {'DISABLE_WEBRTC': 'True', 'DISABLE_P2P': 'True', 'FFL_LOGGING_LEVEL': 'DEBUG'}
+    # Well past the sender's 5s idle limit: the receiver stays active by polling /status meanwhile.
+    HOLD_BACK_SECONDS = 15
+    INCOMPLETE_ACK_WARNING = 'not recorded as a receipt'
+
+    def __init__(self, methodName='runTest'):
+        # Small enough for the sender to finish writing into socket/relay buffers while the
+        # receiver is held back on its unread stdout pipe.
+        super().__init__(methodName, fileSizeBytes=1024 * 1024)
+
+    def testSlowStdoutReceiverKeepsShareUntilItAcknowledges(self):
+        self.outputCapture = {}
+        shareLink = self._startFastFileLink(
+            p2p=True, extraArgs=['--e2ee', '--max-downloads', '1'], captureOutputIn=self.outputCapture
+        )
+
+        receiverLogPath = os.path.join(self.tempDir, 'held-back-receiver.log')
+        with open(receiverLogPath, 'wb') as receiverLog:
+            receiver = self._startStdoutDownload(shareLink, receiverLog, extraEnvVars=self.HTTP_ONLY_ENV)
+            try:
+                time.sleep(self.HOLD_BACK_SECONDS)
+                self.assertIsNone(
+                    self.coreProcess.poll(),
+                    'The sender shut down before the held-back receiver acknowledged the download:\n'
+                    f'{self._updateCapturedOutput(self.outputCapture)[-4000:]}',
+                )
+
+                rawBytes, _unusedStderr = receiver.communicate(timeout=120)
+            finally:
+                if receiver.poll() is None:
+                    receiver.kill()
+                    receiver.communicate()
+
+        with open(receiverLogPath, 'r', encoding='utf-8', errors='replace') as f:
+            receiverLogText = f.read()
+        self.assertEqual(0, receiver.returncode, f'The held-back receiver failed:\n{receiverLogText[-4000:]}')
+
+        downloadedPath = os.path.join(self.tempDir, 'held-back-download.bin')
+        with open(downloadedPath, 'wb') as f:
+            f.write(rawBytes)
+        self._verifyDownloadedFile(downloadedPath)
+
+        # The receiver's ACK, not a timeout, is what lets the sender finish its single download.
+        self.coreProcess.wait(timeout=30)
+        senderOutput = self._updateCapturedOutput(self.outputCapture)
+        self.assertIn('Maximum downloads (1) reached. Shutting down server.', senderOutput)
+        # The FFL client reports the full size it received, so its ACK is a real receipt.
+        self.assertNotIn(self.INCOMPLETE_ACK_WARNING, senderOutput)
+
+    def testACKWithWrongReceivedBytesIsNotARecordedReceipt(self):
+        self.outputCapture = {}
+        shareLink = self._startFastFileLink(
+            p2p=True, extraArgs=['--log-level', 'WARNING', '--max-downloads', '1'], captureOutputIn=self.outputCapture
+        )
+        baseURL = shareLink.split('?')[0].rstrip('/')
+
+        with requests.Session() as session:
+            response = session.get(f'{baseURL}/download', timeout=60)
+            self.assertEqual(200, response.status_code)
+            shortBytes = len(response.content) - 1
+            session.post(
+                f'{baseURL}/complete',
+                json={'downloadId': response.headers['FFL-DownloadId'], 'receivedBytes': shortBytes},
+                timeout=10,
+            )
+
+        # The mismatched ACK still ends the wait: the client has finished either way.
+        self.coreProcess.wait(timeout=30)
+        senderOutput = self._updateCapturedOutput(self.outputCapture)
+        self.assertIn(f'reports {shortBytes} bytes received', senderOutput)
+        self.assertIn(self.INCOMPLETE_ACK_WARNING, senderOutput)
+        self.assertIn('Maximum downloads (1) reached. Shutting down server.', senderOutput)
+
+
+class NonTTYProgressOutputTest(FastFileLinkTestBase):
+    """With output redirected to a file, the progress bar redrew on every chunk: two service logs grew to
+    almost 900,000 progress lines. A redirected stream must get at most about one redraw a second, plus the
+    few forced ones (start, status changes, the final state)."""
+
+    BAR_REDRAW_PATTERN = re.compile(r'\d{1,3}%\|')
+    # Redraws allowed beyond one a second: the first draw, description changes and the forced final redraws.
+    FORCED_REDRAW_ALLOWANCE = 6
+
+    def __init__(self, methodName='runTest'):
+        # Enough chunks that one redraw per chunk is far over the limit even when the copy takes a second.
+        super().__init__(methodName, fileSizeBytes=64 * 1024 * 1024)
+
+    def assertRedrawsThrottled(self, side, output, elapsedSeconds):
+        redraws = len(self.BAR_REDRAW_PATTERN.findall(output))
+        self.assertGreater(redraws, 0, f'The {side} drew no progress bar:\n{output[-2000:]}')
+        allowed = math.ceil(elapsedSeconds) + self.FORCED_REDRAW_ALLOWANCE
+        self.assertLessEqual(
+            redraws, allowed, f'The {side} redrew its progress bar {redraws} times in {elapsedSeconds:.1f}s'
+        )
+
+    def testRedirectedOutputRedrawsProgressAtMostOnceASecond(self):
+        senderCapture = {}
+        shareStartedAt = time.monotonic()
+        shareLink = self._startFastFileLink(p2p=True, extraArgs=['--max-downloads', '1'], captureOutputIn=senderCapture)
+
+        receiverCapture = {}
+        downloadStartedAt = time.monotonic()
+        downloadedPath = self._downloadWithCore(
+            shareLink, os.path.join(self.tempDir, 'downloaded.bin'), extraEnvVars={'DISABLE_WEBRTC': 'True'},
+            captureOutputIn=receiverCapture
+        )
+        downloadSeconds = time.monotonic() - downloadStartedAt
+        self._verifyDownloadedFile(downloadedPath)
+
+        with open(receiverCapture['logPath'], 'r', encoding='utf-8', errors='replace') as f:
+            self.assertRedrawsThrottled('receiver', f.read(), downloadSeconds)
+
+        self.coreProcess.wait(timeout=30)
+        self.assertRedrawsThrottled(
+            'sender', self._updateCapturedOutput(senderCapture), time.monotonic() - shareStartedAt
+        )
 
 
 if __name__ == '__main__':

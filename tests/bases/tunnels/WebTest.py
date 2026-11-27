@@ -359,7 +359,7 @@ class WebTunnelRelayTest(unittest.TestCase):
         fakeContext = _FakeSSLContext()
         parsedURL = urllib.parse.urlsplit(client.agentURL)
 
-        with mock.patch('bases.tunnels.Web.socket.create_connection', return_value=rawSocket), \
+        with mock.patch.object(client.dialer, 'dial', return_value=rawSocket), \
              mock.patch('bases.tunnels.Web.ssl.create_default_context', return_value=fakeContext), \
              mock.patch.object(TunnelSSLContext, '_shared', {}), \
              mock.patch('bases.tunnels.Web.sys.version_info', (3, 12, 0)), \
@@ -376,7 +376,7 @@ class WebTunnelRelayTest(unittest.TestCase):
         fakeContext = _FakeSSLContext()
         parsedURL = urllib.parse.urlsplit(client.agentURL)
 
-        with mock.patch('bases.tunnels.Web.socket.create_connection', return_value=rawSocket), \
+        with mock.patch.object(client.dialer, 'dial', return_value=rawSocket), \
              mock.patch('bases.tunnels.Web.ssl.create_default_context', return_value=fakeContext), \
              mock.patch.object(TunnelSSLContext, '_shared', {}), \
              mock.patch('bases.tunnels.Web.sys.version_info', (3, 12, 0)), \
@@ -392,7 +392,7 @@ class WebTunnelRelayTest(unittest.TestCase):
         client = _newClient()
         parsedURL = urllib.parse.urlsplit(client.agentURL)
 
-        with mock.patch('bases.tunnels.Web.socket.create_connection', return_value=mock.Mock()), \
+        with mock.patch.object(client.dialer, 'dial', return_value=mock.Mock()), \
              mock.patch('bases.tunnels.Web.ssl.create_default_context', return_value=_FakeSSLContext()) as createContext, \
              mock.patch.object(TunnelSSLContext, '_shared', {}):
             for _connection in range(3):
@@ -1452,6 +1452,9 @@ class WebTunnelLargeE2EEHTTPDownloadE2ETest(WebTunnelE2ETestBase):
 
     _FILE_SIZE_BYTES = 384 * 1024 * 1024
     _DOWNLOAD_TIMEOUT_SECONDS = 420
+    # --timeout ends the share even mid-download, so it must outlive the whole download:
+    # the harness default (180s) cut it off at ~60% on a ~1 MB/s relay path.
+    _SHARE_TIMEOUT_SECONDS = _DOWNLOAD_TIMEOUT_SECONDS + 60
 
     def __init__(self, methodName='runTest'):
         super().__init__(methodName, fileSizeBytes=self._FILE_SIZE_BYTES)
@@ -1461,6 +1464,7 @@ class WebTunnelLargeE2EEHTTPDownloadE2ETest(WebTunnelE2ETestBase):
         outputCapture = {}
         shareLink = self._startFastFileLink(
             p2p=True,
+            serverTimeout=self._SHARE_TIMEOUT_SECONDS,
             extraArgs=['--e2ee', '--log-level', 'DEBUG'],
             extraEnvVars={'FFL_TUNNEL_DOMAIN': self._TUNNEL_DOMAIN},
             captureOutputIn=outputCapture,

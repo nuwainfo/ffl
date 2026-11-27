@@ -31,6 +31,7 @@ import asyncio
 import base64
 import concurrent.futures
 import os
+import queue
 import socket
 import ssl
 import threading
@@ -317,6 +318,152 @@ class SocketReader:
         return bytes(head[:-4])
 
 
+class HappyEyeballsConnector:
+    """Opens one TCP connection to host:port the Happy Eyeballs way (RFC 8305).
+
+    socket.create_connection() tries the resolved addresses one after another, each
+    with the full timeout. On a host whose IPv6 is a black hole (AAAA records
+    resolve, IPv6 looks configured, but nothing gets through) that costs
+    timeout x the number of IPv6 addresses before IPv4 is even tried: 60s for two
+    AAAA records and a 30s timeout. Here the address families are interleaved, a new
+    attempt starts every ATTEMPT_DELAY_SECONDS (or as soon as the previous one
+    fails) while earlier ones keep going, the first socket to connect wins, and
+    `timeout` bounds the whole connect rather than each address. The DNS lookup
+    itself is not bounded, as with create_connection().
+    """
+
+    ATTEMPT_DELAY_SECONDS = 0.25 # RFC 8305 section 5 "Connection Attempt Delay"
+
+    def __init__(self, host, port, timeout):
+        self.host = host
+        self.port = port
+        self.timeout = timeout
+        self._results = queue.Queue()
+        self._lock = threading.Lock()
+        self._decided = False
+
+    def connect(self):
+        """A blocking socket connected to host:port, with `timeout` as its timeout like
+        create_connection(). Raises the last attempt's error when every address fails,
+        or TimeoutError when `timeout` runs out first."""
+        resolveStartedAt = monotonic()
+        addressInfos = socket.getaddrinfo(self.host, self.port, type=socket.SOCK_STREAM)
+        if not addressInfos:
+            raise OSError(f'getaddrinfo returned no addresses for {self.host}')
+
+        addressInfos = self._interleaveFamilies(addressInfos)
+        logger.debug(
+            f"Resolved {self.host} to {[info[4][0] for info in addressInfos]} "
+            f"in {(monotonic() - resolveStartedAt) * 1000:.0f}ms"
+        )
+
+        deadline = None if self.timeout is None else monotonic() + self.timeout
+        return self._race(addressInfos, deadline)
+
+    @staticmethod
+    def _interleaveFamilies(addressInfos):
+        """RFC 8305 section 4: alternate the address families, starting with the
+        resolver's preferred one, so a broken family delays the other by at most
+        one attempt."""
+        preferredFamily = addressInfos[0][0]
+        groups = (
+            [info for info in addressInfos if info[0] == preferredFamily],
+            [info for info in addressInfos if info[0] != preferredFamily],
+        )
+        return [
+            group[index] for index in range(max(len(group) for group in groups)) for group in groups
+            if index < len(group)
+        ]
+
+    @staticmethod
+    def _remainingSeconds(deadline):
+        return None if deadline is None else max(0.0, deadline - monotonic())
+
+    def _race(self, addressInfos, deadline):
+        errors = []
+        nextIndex = 0
+        pendingCount = 0
+        while True:
+            if nextIndex < len(addressInfos):
+                threading.Thread(
+                    target=self._attempt, args=(addressInfos[nextIndex], deadline),
+                    name=f'HappyEyeballs-{self.host}-{nextIndex}', daemon=True,
+                ).start()
+                nextIndex += 1
+                pendingCount += 1
+            elif pendingCount == 0:
+                raise errors[-1]
+
+            waitSeconds = self._remainingSeconds(deadline)
+            if nextIndex < len(addressInfos):
+                waitSeconds = self.ATTEMPT_DELAY_SECONDS if waitSeconds is None else min(
+                    waitSeconds, self.ATTEMPT_DELAY_SECONDS
+                )
+
+            try:
+                outcome = self._results.get(timeout=waitSeconds)
+            except queue.Empty:
+                if deadline is not None and monotonic() >= deadline:
+                    return self._giveUp(nextIndex)
+
+                continue # The attempt delay passed without an answer: start the next address too.
+
+            pendingCount -= 1
+            if isinstance(outcome, socket.socket):
+                return outcome
+
+            errors.append(outcome) # Failed: the loop starts the next address right away.
+
+    def _giveUp(self, attemptedCount):
+        with self._lock:
+            self._decided = True
+
+        # An attempt may have connected just before the deadline was noticed: use it.
+        try:
+            outcome = self._results.get_nowait()
+            while not isinstance(outcome, socket.socket):
+                outcome = self._results.get_nowait()
+
+            return outcome
+        except queue.Empty:
+            raise TimeoutError(
+                f'Timed out connecting to {self.host}:{self.port} after {self.timeout}s '
+                f'({attemptedCount} addresses tried)'
+            ) from None
+
+    def _attempt(self, addressInfo, deadline):
+        family, socketType, protocol, _canonicalName, socketAddress = addressInfo
+        startedAt = monotonic()
+        sock = None
+        try:
+            sock = socket.socket(family, socketType, protocol)
+            remainingSeconds = self._remainingSeconds(deadline)
+            sock.settimeout(None if remainingSeconds is None else max(remainingSeconds, 0.001))
+            sock.connect(socketAddress)
+        except OSError as e:
+            if sock is not None:
+                sock.close()
+
+            logger.debug(
+                f"TCP connect to {socketAddress[0]}:{self.port} failed after "
+                f"{(monotonic() - startedAt) * 1000:.0f}ms: {e}"
+            )
+            self._results.put(e)
+            return
+
+        with self._lock:
+            if self._decided:
+                # Another address already won, or the caller gave up.
+                sock.close()
+                return
+
+            self._decided = True
+            sock.settimeout(self.timeout)
+            self._results.put(sock)
+
+        logger.debug(f"TCP connected to {socketAddress[0]}:{self.port} in {(monotonic() - startedAt) * 1000:.0f}ms")
+
+
 class TunnelDialer(ABC):
     """Opens TCP connections to tunnel relays: directly, or through a SOCKS5 or
     HTTP CONNECT proxy. Build one with fromProxyConfig().
@@ -393,16 +540,14 @@ class TunnelDialer(ABC):
 
 
 class DirectDialer(TunnelDialer):
-    """Connects straight to the relay."""
+    """Connects straight to the relay, racing its addresses (see HappyEyeballsConnector).
+
+    openStream() is the inherited one, which dials through dial(): asyncio's own
+    happy_eyeballs_delay is not available on the winloop/uvloop event loops bore runs on.
+    """
 
     def dial(self, host, port, timeout):
-        return socket.create_connection((host, port), timeout=timeout)
-
-    async def openStream(self, host, port, sslCtx, serverHostname=None, timeout=None):
-        return await asyncio.wait_for(
-            asyncio.open_connection(host, port, ssl=sslCtx, server_hostname=serverHostname),
-            timeout,
-        )
+        return HappyEyeballsConnector(host, port, timeout).connect()
 
 
 class ProxyDialer(TunnelDialer):
@@ -451,8 +596,7 @@ class ProxyDialer(TunnelDialer):
             return DirectDialer().dial(host, port, timeout)
 
         logger.debug(f"Connecting to {host}:{port} via proxy {self.displayURL}")
-        sock = socket.create_connection((self.host, self.port), timeout=timeout)
-        sock.settimeout(timeout)
+        sock = DirectDialer().dial(self.host, self.port, timeout)
         try:
             self._handshake(sock, host, port)
         except Exception:

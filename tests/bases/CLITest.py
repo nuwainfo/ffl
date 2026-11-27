@@ -306,6 +306,25 @@ class CLITest(FastFileLinkTestBase):
         self._assertProcessTerminated(timeout=3)
         self._assertTerminationMessage("Timeout (3 seconds) reached. Shutting down server.")
 
+    def testCLIWithLogFile(self):
+        """--log-file keeps DEBUG logs out of the terminal while the share still works."""
+        logPath = os.path.join(self.tempDir, "ffl-sender.log")
+        extraArgs = ["--log-level", "DEBUG", "--log-file", logPath, "--max-downloads", "1"]
+        shareLink = self._startAndGetShareLink(extraArgs=extraArgs)
+
+        downloadedFilePath = self._getDownloadedFilePath("log_file_test.bin")
+        self.downloadFileWithRequests(shareLink, downloadedFilePath)
+        self._verifyDownloadedFile(downloadedFilePath)
+        self._assertProcessTerminated(timeout=15)
+
+        combinedOutput = self._updateCapturedOutput(self.outputCapture)
+        self.assertIn(shareLink, combinedOutput)
+        self.assertNotIn("[DEBUG]", combinedOutput)
+        with open(logPath, encoding="utf-8") as f:
+            logText = f.read()
+        self.assertIn("Logging level set to DEBUG", logText)
+        self.assertIn("[DEBUG]", logText)
+
     def _startAndGetShareLink(self, extraArgs=None):
         """Helper to start the process and get the share link using _startFastFileLink"""
         # Setup output capture for later termination message checking
@@ -1217,6 +1236,29 @@ class CLIArgumentParsingTest(FastFileLinkTestBase):
                     self.assertEqual(returnCode, 0, f"Version command should exit with code 0, got {returnCode}")
 
                     print(f"[OK] {description}: Found version output")
+
+    def testLogFileReceivesDebugLogsInsteadOfTerminal(self):
+        logPath = os.path.join(self.tempDir, 'ffl-cli.log')
+
+        output, returnCode = self._runCoreWithArgs(['--cli', '--log-level', 'DEBUG', '--log-file', logPath, '--version'])
+
+        self.assertEqual(returnCode, 0, output)
+        self.assertIn('fastfilelink v', output.lower())
+        self.assertNotIn('[DEBUG]', output)
+        with open(logPath, encoding='utf-8') as f:
+            self.assertIn('Logging level set to DEBUG', f.read())
+
+    def testLogFileWithJSONLoggingConfigIsRejected(self):
+        configPath = os.path.join(self.tempDir, 'logging.json')
+        with open(configPath, 'w', encoding='utf-8') as f:
+            json.dump({'version': 1}, f)
+
+        output, returnCode = self._runCoreWithArgs(
+            ['--cli', '--log-level', configPath, '--log-file', os.path.join(self.tempDir, 'ffl.log'), '--version']
+        )
+
+        self.assertEqual(returnCode, 1, output)
+        self.assertIn('--log-file cannot be combined', output)
 
     def testCLIArgumentsValidCombinations(self):
         """Test CLI argument combinations that should work (with file argument)"""

@@ -37,7 +37,7 @@ from bases.Settings import NetworkPolicy
 from bases.Readers import SourceReader
 from bases.Share import ShareSession, ShareStatus
 from bases.SSE import EventHub
-from bases.Utils import DataclassDictMixin
+from bases.Utils import DataclassDictMixin, getEnv
 from bases.WebRTC import DummyWebRTCManager, WebRTCManager
 
 logger = getLogger(__name__)
@@ -206,30 +206,81 @@ class HTTPDownloadCompletionStore(DownloadRecordStore):
     add a Service Worker-side ACK as a reliability backstop while keeping the
     existing page-side ACK path. The server should treat the first ACK as the
     authoritative completion signal and quietly ignore duplicates.
+
+    The sender finishing its writes does not mean the client is done: relay
+    buffers, E2EE tag fetches (/e2ee/tags) and a slow stdout consumer can keep
+    it busy well after that. So the wait lasts as long as the client keeps
+    sending download heartbeats -- /status (polled every 0.5s by FFL clients
+    during an HTTP download), /e2ee/tags and /checksum, each recorded by its
+    controller -- and gives up only after CLIENT_IDLE_SECONDS of silence -- which
+    keeps non-FFL clients (curl, wget), which never ACK, fast -- or after
+    MAX_WAIT_SECONDS in total.
     """
 
-    def register(self, downloadId):
+    CLIENT_IDLE_SECONDS = getEnv('DOWNLOAD_ACK_IDLE_SECONDS', 5.0)
+    MAX_WAIT_SECONDS = getEnv('DOWNLOAD_ACK_MAX_WAIT_SECONDS', 600.0)
+
+    def register(self, downloadId, expectedBytes):
+        """Track downloadId; expectedBytes is the full file size, or None while it is unknown."""
         self._putRecord(downloadId, {
             'event': threading.Event(),
             'acknowledged': False,
+            'expectedBytes': expectedBytes,
+            'lastClientActivity': time.time(),
         })
 
-    def wait(self, downloadId, timeout):
+    def recordClientActivity(self):
+        """A download heartbeat reached the share, so pending downloads may still be in progress.
+
+        Share-level on purpose: heartbeat requests (/status, /e2ee/tags, /checksum) do not carry the
+        download id. Activity from another client only lengthens a wait, which
+        MAX_WAIT_SECONDS still bounds.
+        """
+        now = time.time()
+        with self._lock:
+            for entry in self._downloads.values():
+                entry['lastClientActivity'] = now
+
+    def wait(self, downloadId):
+        """Block until downloadId is acknowledged; True if it was.
+
+        Returns False once the client has been idle for CLIENT_IDLE_SECONDS, after
+        MAX_WAIT_SECONDS in total, or if downloadId is not registered.
+        """
+        startedAt = time.time()
         with self._lock:
             entry = self._downloads.get(downloadId)
-            event = entry['event'] if entry else None
+            if not entry:
+                return False
 
-        if not event:
-            return False
+            # The sender just finished writing; idle time counts from here, not from register().
+            entry['lastClientActivity'] = startedAt
 
-        return event.wait(timeout=timeout)
+        event = entry['event']
+        deadline = startedAt + self.MAX_WAIT_SECONDS
+        while True:
+            with self._lock:
+                idleDeadline = entry['lastClientActivity'] + self.CLIENT_IDLE_SECONDS
 
-    def acknowledge(self, downloadId):
+            remaining = min(idleDeadline, deadline) - time.time()
+            if remaining <= 0:
+                return event.is_set()
+
+            if event.wait(timeout=remaining):
+                return True
+
+    def acknowledge(self, downloadId, receivedBytes):
         """Mark downloadId as acknowledged.
+
+        receivedBytes is the size the client reports having received, or None when it
+        reported none; it is checked only when both it and the expected size are known.
+        An ACK whose size does not match still ends the wait -- the client has finished
+        either way -- but is not a confirmed receipt.
 
         Returns:
             str: One of:
-                - 'accepted': first valid ACK for this downloadId
+                - 'accepted': first ACK for this downloadId, size matching or unverifiable
+                - 'incomplete': first ACK, but receivedBytes differs from the expected size
                 - 'duplicate': ACK already processed earlier
                 - 'unknown': downloadId is not being tracked
         """
@@ -243,6 +294,11 @@ class HTTPDownloadCompletionStore(DownloadRecordStore):
 
             entry['acknowledged'] = True
             entry['event'].set()
+
+            expectedBytes = entry['expectedBytes']
+            if receivedBytes is not None and expectedBytes is not None and receivedBytes != expectedBytes:
+                return 'incomplete'
+
             return 'accepted'
 
 

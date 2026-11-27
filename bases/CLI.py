@@ -45,17 +45,27 @@ from bases.I18n import _
 logger = getLogger(__name__)
 
 
-def configureLogging(logLevel):
+class LoggingConfigurationError(ValueError):
+    """--log-level / --log-file cannot be applied as given."""
+
+
+def configureLogging(logLevel, logFile=None):
     """Configure logging level for the application using Kernel's centralized configuration or config file
 
     Priority order:
     1. logLevel parameter (from --log-level CLI argument)
     2. FFL_LOGGING_LEVEL environment variable
-    3. Default to None (no configuration change)
+    3. Default to None (no configuration change), or WARNING when logFile is given
 
     Both logLevel and FFL_LOGGING_LEVEL can be:
     - A logging level name (DEBUG, INFO, WARNING, ERROR)
     - A path to a logging configuration JSON file
+
+    logFile (from --log-file) sends logs to that file instead of the console. It cannot be
+    combined with a JSON config file, which defines its own handlers.
+
+    Raises:
+        LoggingConfigurationError: logFile conflicts with a JSON config, or cannot be opened.
     """
 
     def suppressNoisyLogger():
@@ -69,12 +79,18 @@ def configureLogging(logLevel):
         logLevel = getEnv('FFL_LOGGING_LEVEL', None)
 
     # If still None, skip configuration (keep existing behavior)
-    if logLevel is None:
+    if logLevel is None and not logFile:
         suppressNoisyLogger()
         return None
 
     # Check if logLevel is a file path
-    if os.path.isfile(logLevel):
+    if logLevel and os.path.isfile(logLevel):
+        if logFile:
+            raise LoggingConfigurationError(
+                _('--log-file cannot be combined with logging config file {configFile}; '
+                  'add a file handler to that config instead').format(configFile=logLevel)
+            )
+
         try:
             # Load logging configuration from JSON file
             with open(logLevel, 'r') as configFile:
@@ -90,18 +106,23 @@ def configureLogging(logLevel):
             flushPrint(_('Failed to load logging config from {logLevel}: {error}').format(logLevel=logLevel, error=e))
             flushPrint(_('Falling back to default logging level configuration'))
 
-    # Map string levels to logging constants for standard level names
-    levelMapping = LOG_LEVEL_MAPPING
-
-    # Check if it's a standard logging level
-    if logLevel.upper() in levelMapping:
-        level = levelMapping[logLevel.upper()]
-        # Use Kernel's centralized logging configuration
-        configureGlobalLogLevel(level)
-        logger.info(f"Logging level set to {logLevel}")
+    # --log-file alone keeps the default WARNING level
+    levelName = (logLevel or 'WARNING').upper()
+    if levelName in LOG_LEVEL_MAPPING:
+        level = LOG_LEVEL_MAPPING[levelName]
     else:
         logger.warning(f"Invalid logging level '{logLevel}', using WARNING as default")
-        configureGlobalLogLevel(logging.WARNING)
+        level = logging.WARNING
+
+    # Use Kernel's centralized logging configuration
+    try:
+        configureGlobalLogLevel(level, logFile=logFile)
+    except OSError as e:
+        raise LoggingConfigurationError(
+            _('Cannot open log file {logFile}: {error}').format(logFile=logFile, error=e)
+        ) from e
+
+    logger.info(f"Logging level set to {logging.getLevelName(level)}")
 
     # Suppress noisy third-party loggers even in DEBUG mode
     suppressNoisyLogger()
@@ -412,6 +433,15 @@ def configureCLIParser():
         dest="logLevel"
     )
     globalsParent.add_argument(
+        "--log-file",
+        help=_(
+            "Write logs to this file (appended, created if missing) instead of the terminal. "
+            "Combine with --log-level to choose the level (default: WARNING)"
+        ),
+        metavar="FILE",
+        dest="logFile"
+    )
+    globalsParent.add_argument(
         "--proxy",
         help=_(
             "Proxy server for all outbound connections. "
@@ -708,8 +738,13 @@ def processGlobalArguments(globalArgs):
     """
     result = {'exitCode': None, 'proxyConfig': None}
 
-    # Configure logging level (checks --log-level argument and FFL_LOGGING_LEVEL env var)
-    configureLogging(globalArgs.logLevel)
+    # Configure logging (--log-level / FFL_LOGGING_LEVEL, and --log-file destination)
+    try:
+        configureLogging(globalArgs.logLevel, logFile=globalArgs.logFile)
+    except LoggingConfigurationError as e:
+        flushPrint(_('Error: {error}').format(error=e))
+        result['exitCode'] = 1
+        return result
 
     # Initialize hook client if --hook was specified
     handleHookArgument(globalArgs.hook, result)

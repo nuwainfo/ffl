@@ -21,8 +21,10 @@ import contextlib
 import json
 import os
 import queue
+import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import unittest
@@ -33,7 +35,7 @@ from unittest import mock
 
 import requests
 
-from bases.Daemon import DaemonClient, InProcessDaemonManager, InProcessShareManager, ProcessDaemonManager
+from bases.Daemon import DaemonAPIHandler, DaemonClient, InProcessDaemonManager, InProcessShareManager, ProcessDaemonManager
 from bases.Kernel import FFLEvent
 from bases.Session import createSession
 from bases.Share import ShareExecutionContext, ShareReporter, ShareStatus, createShareRequest
@@ -93,6 +95,76 @@ class DaemonPauseResumeTest(unittest.TestCase):
         self.assertFalse(worker.context.isPauseRequested())
         self.assertEqual(worker.encryptionKey, 'existing-encryption-key')
         startWorker.assert_called_once_with(worker)
+
+
+class DaemonConnectionReuseTest(unittest.TestCase):
+    """Daemon API clients must reuse keep-alive connections instead of opening one TCP
+    connection per call (frequent GUI polling exhausted ports: WinError 10048)."""
+
+    REQUEST_COUNT = 200
+
+    def setUp(self):
+        storageDir = tempfile.mkdtemp(prefix='ffl-daemon-reuse-')
+        self.addCleanup(shutil.rmtree, storageDir, ignore_errors=True)
+        envPatcher = mock.patch.dict(os.environ, {'FFL_STORAGE_LOCATION': storageDir})
+        envPatcher.start()
+        self.addCleanup(envPatcher.stop)
+
+        self.connectionCount = 0
+        originalSetup = DaemonAPIHandler.setup
+
+        def countingSetup(handler):
+            self.connectionCount += 1
+            originalSetup(handler)
+
+        setupPatcher = mock.patch.object(DaemonAPIHandler, 'setup', countingSetup)
+        setupPatcher.start()
+        self.addCleanup(setupPatcher.stop)
+
+        self.manager = InProcessDaemonManager()
+        self.assertTrue(self.manager.start())
+        self.addCleanup(self.manager.stop)
+        self.connectionCount = 0
+
+    def _readState(self):
+        with open(os.path.join(os.environ['FFL_STORAGE_LOCATION'], 'daemon.json'), encoding='utf-8') as f:
+            return json.load(f)
+
+    def testRepeatedCallsReuseOneConnection(self):
+        client = DaemonClient()
+        for _i in range(self.REQUEST_COUNT):
+            self.assertEqual(client.listShares(), [])
+            self.assertEqual(client.listDownloads(), [])
+            self.assertTrue(DaemonClient.isRunning())
+
+        # The startup health probe may already have opened the pooled connection.
+        self.assertLessEqual(self.connectionCount, 1)
+
+    def testRejectedPostWithUnreadBodyDoesNotCorruptNextRequest(self):
+        baseURL = f"http://127.0.0.1:{self._readState()['port']}"
+        session = requests.Session()
+        session.trust_env = False
+        self.addCleanup(session.close)
+
+        response = session.post(
+            f'{baseURL}/shares', json={'filePaths': ['x' * 4096]}, headers={'X-Daemon-Token': 'wrong'}, timeout=5
+        )
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.headers['Connection'], 'close')
+
+        response = session.get(f'{baseURL}/health', timeout=5)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()['status'], 'ok')
+
+    def testOwnedDaemonIsNotReplacedWhenHealthCheckFails(self):
+        server = self.manager._server
+        statePort = self._readState()['port']
+
+        with mock.patch.object(DaemonClient, 'isRunning', return_value=False):
+            self.assertFalse(self.manager.start())
+
+        self.assertIs(self.manager._server, server)
+        self.assertEqual(self._readState()['port'], statePort)
 
 
 class DaemonLifecycleMixin:

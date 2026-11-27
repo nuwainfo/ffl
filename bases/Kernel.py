@@ -45,39 +45,48 @@ from signalslot import Signal
 from sentry_sdk.integrations.logging import SentryHandler, LoggingIntegration
 from sentry_sdk.integrations import atexit as sentryAtexit
 
-PUBLIC_VERSION = '4.2.4'
+PUBLIC_VERSION = '4.2.5'
 
-PUBLIC_REVISION = "$Revision: 20122 $"[11:-2] # UPDATE: flag to update this!
+PUBLIC_REVISION = "$Revision: 20243 $"[11:-2] # UPDATE: flag to update this!
 
 # Map string levels to logging constants for standard level names
 LOG_LEVEL_MAPPING = {'DEBUG': logging.DEBUG, 'INFO': logging.INFO, 'WARNING': logging.WARNING, 'ERROR': logging.ERROR}
 
 
-def configureGlobalLogLevel(logLevel):
+def configureGlobalLogLevel(logLevel, logFile=None):
     """
     Configure the global logging level for the application.
     This affects all loggers created via getLogger().
-    
+
     Args:
         logLevel: Logging level (logging.DEBUG, logging.INFO, etc.)
+        logFile: When given, logs are appended (UTF-8) to this file instead of the console.
+            Raises OSError if the file cannot be opened.
     """
     rootLogger = logging.getLogger()
     rootLogger.setLevel(logLevel)
 
-    formatter = logging.Formatter('%(asctime)s [%(levelname)s] %(name)s: %(message)s')
+    if logFile:
+        logPath = os.path.abspath(logFile)
+        # File only: drop console handlers so DEBUG output stays out of the terminal.
+        # FileHandler subclasses StreamHandler, so it must be excluded explicitly.
+        for handler in list(rootLogger.handlers):
+            if isinstance(handler, logging.StreamHandler) and not isinstance(handler, logging.FileHandler):
+                rootLogger.removeHandler(handler)
 
-    # Add console handler if none exists
-    if not rootLogger.handlers:
-        consoleHandler = logging.StreamHandler()
-        consoleHandler.setLevel(logLevel)
-        consoleHandler.setFormatter(formatter)
-        rootLogger.addHandler(consoleHandler)
-    else:
-        # Update existing handlers
-        for handler in rootLogger.handlers:
-            if isinstance(handler, logging.StreamHandler) and not isinstance(handler, SentryHandler):
-                handler.setLevel(logLevel)
-                handler.setFormatter(formatter)
+        if not any(
+            isinstance(handler, logging.FileHandler) and handler.baseFilename == logPath
+            for handler in rootLogger.handlers
+        ):
+            rootLogger.addHandler(logging.FileHandler(logPath, mode='a', encoding='utf-8'))
+    elif not rootLogger.handlers:
+        rootLogger.addHandler(logging.StreamHandler())
+
+    formatter = logging.Formatter('%(asctime)s [%(levelname)s] %(name)s: %(message)s')
+    for handler in rootLogger.handlers:
+        if isinstance(handler, logging.StreamHandler) and not isinstance(handler, SentryHandler):
+            handler.setLevel(logLevel)
+            handler.setFormatter(formatter)
 
 
 if os.getenv('FFL_LOGGING_LEVEL'):

@@ -37,6 +37,7 @@ import requests
 from bases.Download import FFLDownloader
 from bases.Kernel import FFLEvent
 from bases.P2P import P2PConfiguration, isP2PAvailable
+from bases.Settings import SettingsGetter
 from bases.TLS import DirectTLSIdentity
 from tests.CoreTestBase import FastFileLinkTestBase
 
@@ -434,6 +435,113 @@ class P2PTest(FastFileLinkTestBase):
         )
         self._verifyDownloadedFile(outputPath)
 
+    def testDirectP2PUDPQUICDownloadWhenSTUNNeverAnswers(self):
+        """A STUN server that receives requests but never answers (an IPv6 STUN
+        address without a working IPv6 route behaves this way) keeps libjuice's
+        candidate gathering pending for ~23 s.  The gathering timeout is soft:
+        both peers must continue with their host candidates instead of failing
+        the offer (HTTP 500) or the answer, so direct UDP/QUIC still succeeds."""
+        silentSTUN = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        silentSTUN.bind(('127.0.0.1', 0))
+        silentSTUN.settimeout(0)
+
+        try:
+            # Both CLI subprocesses inherit FFL_STORAGE_LOCATION=_testConfigDir
+            # from the test base, so they share this ice.json (and the credential).
+            configPath = os.path.join(self._testConfigDir, SettingsGetter.ICE_CONFIG_FILENAME)
+            with open(configPath, 'w', encoding='utf-8') as f:
+                json.dump({'ice_servers': [{'urls': f'stun:127.0.0.1:{silentSTUN.getsockname()[1]}'}]}, f)
+
+            shareOutput = {}
+            shareLink = self._startFastFileLink(p2p=True, timeout=60, captureOutputIn=shareOutput)
+            outputPath = os.path.join(self.tempDir, 'p2p-silent-stun-download.bin')
+            downloadOutput = {}
+
+            downloadedPath = self._downloadWithCore(
+                shareLink,
+                outputPath=outputPath,
+                extraEnvVars={
+                    'DISABLE_WEBRTC': 'True',
+                    'DISABLE_HTTP_FALLBACK': 'True',
+                    'P2P_TRANSPORT_PREFERENCE': 'udp',
+                },
+                captureOutputIn=downloadOutput,
+            )
+
+            self.assertEqual(outputPath, downloadedPath)
+            self._verifyDownloadedFile(downloadedPath)
+            outputText = self._updateCapturedOutput(downloadOutput)
+            self.assertIn(
+                'Using P2P UDP/QUIC download...', outputText,
+                f'Unanswered STUN must not prevent the direct UDP/QUIC path:\n{outputText}',
+            )
+
+            stunRequestCount = 0
+            while True:
+                try:
+                    silentSTUN.recvfrom(2048)
+                except (BlockingIOError, ConnectionResetError):
+                    break
+                stunRequestCount += 1
+
+            self.assertGreater(
+                stunRequestCount, 0,
+                'The silent STUN server from ice.json was never contacted, so the '
+                'soft gathering timeout was not exercised',
+            )
+        finally:
+            silentSTUN.close()
+
+    def _startShareWithoutUDP(self):
+        return self._startFastFileLink(
+            p2p=True, timeout=60, extraEnvVars={'P2P_SIMULATE_UDP_SETUP_FAILURE': 'True'},
+        )
+
+    def testDirectP2PTCPDownloadWhenShareUDPIsUnavailable(self):
+        """Regression: when the share could not set up direct UDP, /p2p/offer
+        failed with HTTP 500, so the downloader lost direct TCP as well."""
+        shareLink = self._startShareWithoutUDP()
+        outputPath = os.path.join(self.tempDir, 'p2p-tcp-without-udp.bin')
+        downloadOutput = {}
+
+        self._verifyDownloadedFile(self._downloadWithCore(
+            shareLink,
+            outputPath=outputPath,
+            extraEnvVars={
+                'DISABLE_WEBRTC': 'True',
+                'DISABLE_HTTP_FALLBACK': 'True',
+            },
+            captureOutputIn=downloadOutput,
+        ))
+
+        outputText = self._updateCapturedOutput(downloadOutput)
+        self.assertIn(
+            'Using P2P TCP/TLS download...', outputText,
+            f'A share without direct UDP must still serve direct TCP:\n{outputText}',
+        )
+
+    def testP2PUDPUnavailableStillTriesWebRTC(self):
+        """A share that could not set up direct UDP says nothing about whether
+        the network permits UDP, so unlike an ICE connectivity timeout it must
+        not make the downloader skip WebRTC's own ICE attempt."""
+        shareLink = self._startShareWithoutUDP()
+
+        rawBytes, stderrOutput = self._downloadWithCore(
+            shareLink,
+            stdoutMode=True,
+            extraEnvVars={'P2P_TRANSPORT_PREFERENCE': 'udp'},
+        )
+
+        outputPath = os.path.join(self.tempDir, 'p2p-udp-unavailable-webrtc.bin')
+        with open(outputPath, 'wb') as f:
+            f.write(rawBytes)
+
+        self.assertIn(
+            'Attempting WebRTC download...', stderrOutput,
+            f'Direct UDP setup failure must fall back to WebRTC, not straight to HTTP:\n{stderrOutput}',
+        )
+        self._verifyDownloadedFile(outputPath)
+
     def testDisabledFallbackPreventsHTTPDownload(self):
         context = {
             'urlInfo': SimpleNamespace(isGenericURL=False, supportsWebRTC=True),
@@ -598,16 +706,22 @@ class P2PPublisherLifecycleTest(FastFileLinkTestBase):
     def _countShareUDPSockets(self):
         return len(psutil.Process(self.coreProcess.pid).net_connections(kind='udp'))
 
-    def _waitForShareUDPSockets(self, maxCount):
-        deadline = time.monotonic() + self.RELEASE_TIMEOUT_SECONDS
+    def _countShareThreads(self):
+        return psutil.Process(self.coreProcess.pid).num_threads()
+
+    def _waitForShareResources(self, countResources, maxCount, timeout=None):
+        deadline = time.monotonic() + (self.RELEASE_TIMEOUT_SECONDS if timeout is None else timeout)
         while time.monotonic() < deadline:
-            count = self._countShareUDPSockets()
+            count = countResources()
             if count <= maxCount:
                 return count
 
             time.sleep(0.5)
 
-        return self._countShareUDPSockets()
+        return countResources()
+
+    def _waitForShareUDPSockets(self, maxCount):
+        return self._waitForShareResources(self._countShareUDPSockets, maxCount)
 
     def _createSignalingClient(self, shareLink):
         return HTTPSignalingClient(
@@ -653,6 +767,25 @@ class P2PPublisherLifecycleTest(FastFileLinkTestBase):
         self.assertLessEqual(
             self._waitForShareUDPSockets(baseline), baseline,
             'An offer nobody answered must release its publisher socket',
+        )
+
+    def testReleasesOfferWithoutUDPImmediately(self):
+        """An offer whose publisher could not set up UDP can never lead to a
+        QUIC transfer, so it must not hold its publisher and expiry timer for
+        the whole offer TTL."""
+        offerTTLSeconds = 120
+        shareLink = self._startLANShare(extraEnvVars={
+            'P2P_SIMULATE_UDP_SETUP_FAILURE': 'True',
+            'P2P_OFFER_TTL_SECONDS': str(offerTTLSeconds),
+        })
+        baseline = self._countShareThreads()
+
+        offer = self._createSignalingClient(shareLink).getOffer()
+
+        self.assertIsNone(offer.udpDescription, 'The simulated UDP setup failure must leave the offer without UDP')
+        self.assertLessEqual(
+            self._waitForShareResources(self._countShareThreads, baseline, timeout=offerTTLSeconds / 4), baseline,
+            'An offer without UDP must release its publisher at once, not after the offer TTL',
         )
 
     def testReleasesPublisherWhoseDownloaderNeverConnects(self):

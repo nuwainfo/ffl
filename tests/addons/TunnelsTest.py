@@ -23,6 +23,7 @@ import os
 import queue
 import shutil
 import socketserver
+import sys
 import tempfile
 import threading
 import time
@@ -502,6 +503,42 @@ class TestTunnelIntegration(_TunnelIntegrationMixin, BrowserTestBase):
         # Test that provider reflects the change
         settings = provider._getSettings()
         self.assertEqual(settings['preferred_tunnel'], 'cloudflare')
+
+    def testExternalTunnelPrintingBareHostPortSharesAnHttpLink(self):
+        """bore prints its public address as a bare 'bore.pub:7835', so the share link
+        came out as 'bore.pub:7835/<uid>', which no browser or downloader can open.
+        A stand-in tunnel prints the share server's own address the same way; the
+        link must get an http:// scheme and download through it."""
+        fakeTunnelPath = os.path.join(self.tempDir, 'FakeBareTunnel.py')
+        with open(fakeTunnelPath, 'w') as f:
+            f.write(
+                'import sys, time\n'
+                'print(f"your server is listening at 127.0.0.1:{sys.argv[1]}", flush=True)\n'
+                'while True:\n'
+                '    time.sleep(1)\n'
+            )
+
+        config = createTestConfig()
+        config['tunnels']['bare'] = {
+            "name": "Bare host:port tunnel",
+            "binary": sys.executable,
+            "args": [fakeTunnelPath, "{port}"],
+            "url_pattern": "127\\.0\\.0\\.1:\\d+",
+            "timeout": 30,
+            "enabled": True
+        }
+        with open(self.configPath, 'w') as f:
+            json.dump(config, f)
+
+        shareLink = self._startFastFileLink(
+            p2p=True,
+            extraEnvVars={'FFL_STORAGE_LOCATION': self.tempDir},
+            preferredTunnel='bare'
+        )
+        self.assertTrue(shareLink.startswith('http://127.0.0.1:'), f"Share link has no http scheme: {shareLink}")
+
+        downloadPath = os.path.join(self.tempDir, 'downloaded_' + os.path.basename(self.testFilePath))
+        self._verifyDownloadedFile(self._downloadWithCore(shareLink, downloadPath, extraEnvVars={'DISABLE_WEBRTC': 'True'}))
 
     @unittest.skipUnless(shutil.which('cloudflared'), "cloudflared binary not found in PATH")
     @unittest.skipIf(os.getenv('SKIP_INTEGRATION_TESTS'), "Integration tests disabled")

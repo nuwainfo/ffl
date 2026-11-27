@@ -79,15 +79,31 @@ class P2PTransferIdentity:
 class P2PConfiguration:
     """Build ffl-p2p's STUN-only configuration from shared ICE settings."""
 
+    # RFC 5737 TEST-NET-1 is never assigned to a local interface.
+    UNUSABLE_BIND_ADDRESS = '192.0.2.1'
+
     @classmethod
     def createICEConfiguration(cls):
         if not isP2PAvailable():
             return None
 
         cls._enableNativeDebugLogging()
-        
+
         stunURLs = SettingsGetter.getInstance().getSTUNServerURLs()
-        return ICEConfiguration(iceServers=[ICEServer(urls=url) for url in stunURLs])
+        return ICEConfiguration(
+            iceServers=[ICEServer(urls=url) for url in stunURLs],
+            bindAddress=cls._resolveBindAddress(),
+        )
+
+    @classmethod
+    def _resolveBindAddress(cls):
+        """Test hook: P2P_SIMULATE_UDP_SETUP_FAILURE binds ICE to an address the
+        host does not own, so ffl-p2p really fails to open its UDP socket and
+        direct UDP is unavailable while direct TCP still works."""
+        if getEnv('P2P_SIMULATE_UDP_SETUP_FAILURE', False):
+            return cls.UNUSABLE_BIND_ADDRESS
+
+        return None
 
     @staticmethod
     def _enableNativeDebugLogging():
@@ -218,8 +234,8 @@ class QUICFileSender:
                     checksumSession.abort()
 
     def _waitForClientComplete(self, transferState):
-        """Block briefly for the client's POST /complete ACK before the caller
-        tears the session down.
+        """Block for the client's POST /complete ACK, while the client stays
+        active, before the caller tears the session down.
 
         Without this, doAfterDownload()'s shutdown can race the client's
         still-in-flight E2EE tag fetch or checksum verification -- both run
@@ -229,7 +245,7 @@ class QUICFileSender:
         bases.Server.DownloadHandler._waitForHTTPDownloadComplete, keyed by
         the P2PTransferIdentity both peers share.
         """
-        completed = self.session.httpDownloadCompletionStore.wait(transferState.downloadId, timeout=5)
+        completed = self.session.httpDownloadCompletionStore.wait(transferState.downloadId)
         if not completed:
             logger.debug(f'QUIC download complete ACK not received for {transferState.downloadId[:8]}, proceeding')
 
@@ -239,7 +255,7 @@ class QUICFileSender:
         transferState.progress = self._createProgress(size, offset)
 
         self.session.downloadProgressStore.register(transferState.downloadId, size)
-        self.session.httpDownloadCompletionStore.register(transferState.downloadId)
+        self.session.httpDownloadCompletionStore.register(transferState.downloadId, size)
 
         FFLEvent.p2pTransferStarted.trigger(
             timestamp=datetime.datetime.now(datetime.timezone.utc).isoformat(),
@@ -343,9 +359,10 @@ class P2PPublication:
     agent, UDP socket and port mapping, QUIC credentials).
 
     A publisher serves at most one UDP/QUIC transfer, so it is closed as soon
-    as it cannot be used any more: when its offer goes unanswered for
-    OFFER_TTL_SECONDS, or once its UDP side has resolved, whether by a
-    transfer or by the downloader taking another path.
+    as it cannot be used any more: at once when ffl-p2p could not set up its
+    UDP side, when its offer goes unanswered for OFFER_TTL_SECONDS, or once
+    its UDP side has resolved, whether by a transfer or by the downloader
+    taking another path.
     """
 
     OFFER_TTL_SECONDS = getEnv('P2P_OFFER_TTL_SECONDS', 30)
@@ -382,6 +399,14 @@ class P2PPublication:
 
     def close(self):
         self._closeFrom({self.State.OFFERED, self.State.ANSWERED})
+
+    def createOffer(self):
+        offer = self.publisher.createOffer()
+        if offer.udpDescription is None:
+            # No QUIC transfer can follow; the share's own TCP endpoints still serve this downloader.
+            self.close()
+
+        return offer
 
     def _serveUDP(self):
         try:
@@ -466,7 +491,7 @@ class P2PPublications:
             self._publications[publication.sessionId] = publication
 
         try:
-            return publisher.createOffer()
+            return publication.createOffer()
         except Exception:
             publication.close()
             raise

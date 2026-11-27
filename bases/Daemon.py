@@ -60,7 +60,7 @@ import segno
 from bases.HTTP import HTTPRequestHandlerHelper, PathResolverMixin
 from bases.Hook import HookEventForwarder
 from bases.I18n import _
-from bases.Kernel import StorageLocator, UIDGenerator, getLogger
+from bases.Kernel import Singleton, StorageLocator, UIDGenerator, getLogger
 from bases.Kernel import FFLEvent
 from bases.Runtime import MultiShareServerRuntime, SingleShareRuntime
 from bases.Server import createServer
@@ -902,6 +902,12 @@ class InProcessShareManager(ShareManager):
 class DaemonAPIHandler(PathResolverMixin, HTTPRequestHandlerHelper, BaseHTTPRequestHandler):
     """Handles local REST API requests for the daemon."""
 
+    # HTTP/1.1 keeps client connections alive (see DaemonTransport); every response here
+    # carries Content-Length via _sendJSON, which persistent connections require.
+    protocol_version = 'HTTP/1.1'
+    # Idle keep-alive connections each hold a server thread; reclaim them after this many seconds.
+    timeout = 60
+
     def __init__(self, *args, **kwargs):
         self.mapGETRoute('/shares', self._handleListShares)
         self.mapGETRoute(re.compile(r'^/shares/(?P<shareId>.+)$'), self._handleGetShare)
@@ -925,20 +931,24 @@ class DaemonAPIHandler(PathResolverMixin, HTTPRequestHandlerHelper, BaseHTTPRequ
     def log_message(self, format, *args):
         logger.debug(f"DaemonAPI: {format % args}")
 
+    def _rejectRequest(self, status, message):
+        # The request body may not have been read, so the connection cannot be reused safely.
+        self._sendJSON(status, {'error': message}, keepAlive=False)
+
     def _requireAuth(self) -> bool:
         token = self.headers.get('X-Daemon-Token', '')
         if token != self.server.token:
-            self._sendJSON(403, {'error': 'forbidden'})
+            self._rejectRequest(403, 'forbidden')
             return False
 
         return True
-        
+
     def _runRequestHandler(self, handler):
         try:
             handler()
         except Exception as e:
             logger.exception('Daemon API request failed')
-            self._sendJSON(500, {'error': str(e)})        
+            self._rejectRequest(500, str(e))
 
     def do_GET(self):
         path = urlsplit(self.path).path.rstrip('/')
@@ -955,7 +965,7 @@ class DaemonAPIHandler(PathResolverMixin, HTTPRequestHandlerHelper, BaseHTTPRequ
             self._runRequestHandler(handler)
             return
 
-        self._sendJSON(404, {'error': 'not found'})
+        self._rejectRequest(404, 'not found')
 
     def do_POST(self):
         path = urlsplit(self.path).path.rstrip('/')
@@ -968,7 +978,7 @@ class DaemonAPIHandler(PathResolverMixin, HTTPRequestHandlerHelper, BaseHTTPRequ
             self._runRequestHandler(handler)
             return
 
-        self._sendJSON(404, {'error': 'not found'})
+        self._rejectRequest(404, 'not found')
 
     def _handleHealth(self):
         self._sendJSON(200, {'status': 'ok', 'pid': os.getpid()})
@@ -1169,8 +1179,55 @@ class DaemonAPIError(RuntimeError):
         )
 
 
+class DaemonTransport(Singleton):
+    """Keep-alive HTTP transport to the local daemon REST API.
+
+    Opening a new TCP connection per call makes frequent polling (GUI refresh, waitForLink)
+    churn loopback ephemeral ports, which surfaces as WinError 10048 on Windows. Each thread
+    gets its own pooled requests.Session (Session is not documented as thread-safe), and the
+    daemon speaks HTTP/1.1, so connections are reused across calls.
+    """
+
+    class ThreadSession(threading.local):
+        """threading.local runs __init__ once per thread, so each thread owns one Session."""
+
+        def __init__(self):
+            super().__init__()
+            self.session = requests.Session()
+            # The daemon is always on loopback; system proxy env vars must never apply.
+            self.session.trust_env = False
+
+    LOCAL_HOST = '127.0.0.1'
+
+    def initialize(self):
+        self._stateFile = DaemonStateFile()
+        self._threadSession = self.ThreadSession()
+
+    def _loadState(self) -> dict:
+        state = self._stateFile.load()
+        if not state:
+            raise RuntimeError(_('Daemon is not running'))
+
+        return state
+
+    def request(self, method: str, path: str, timeout: float, authenticated: bool = True, **kwargs):
+        # Read daemon.json once per request so port and token always come from the same daemon.
+        state = self._loadState()
+        headers = {'Content-Type': 'application/json'}
+        if authenticated:
+            headers['X-Daemon-Token'] = state['token']
+
+        return self._threadSession.session.request(
+            method,
+            f"http://{self.LOCAL_HOST}:{state['port']}{path}",
+            headers=headers,
+            timeout=timeout,
+            **kwargs,
+        )
+
+
 class DaemonClient:
-    """HTTP client that reads daemon.json and calls the daemon REST API."""
+    """Client for the daemon REST API; all HTTP goes through the shared DaemonTransport."""
 
     HEALTH_TIMEOUT = 3
     API_TIMEOUT = 10
@@ -1183,47 +1240,55 @@ class DaemonClient:
             return response.json()
 
         errorData = response.json()
-        raise DaemonAPIError(response.status_code, errorData['error'])        
+        raise DaemonAPIError(response.status_code, errorData['error'])
+
+    @classmethod
+    def isProcessRunning(cls) -> bool:
+        """Whether daemon.json points at a live process, without any network round-trip."""
+        return DaemonStateFile().isRunning()
 
     @classmethod
     def isRunning(cls) -> bool:
-        stateFile = DaemonStateFile()
-        if not stateFile.isRunning():
-            return False
-
-        state = stateFile.load()
-        if not state:
+        """Whether the daemon process is alive and its API answers /health."""
+        if not cls.isProcessRunning():
             return False
 
         try:
-            response = requests.get(f"http://127.0.0.1:{state['port']}/health", timeout=cls.HEALTH_TIMEOUT)
+            response = DaemonTransport.getInstance().request(
+                'GET', '/health', cls.HEALTH_TIMEOUT, authenticated=False
+            )
             return response.status_code == 200
         except Exception as e:
             logger.debug(f"Daemon health check failed: {e}")
             return False
 
     def __init__(self):
-        self._stateFile = DaemonStateFile()
+        self._transport = DaemonTransport.getInstance()
 
-    @property
-    def _state(self) -> dict:
-        state = self._stateFile.load()
-        if not state:
-            raise RuntimeError(_('Daemon is not running'))
+    def _request(self, method: str, path: str, **kwargs):
+        return self._transport.request(method, path, self.API_TIMEOUT, **kwargs)
 
-        return state
+    def _requestData(self, method: str, path: str, expectedStatusCodes, **kwargs):
+        return self._getResponseData(self._request(method, path, **kwargs), expectedStatusCodes)
 
-    def buildURL(self, path: str) -> str:
-        return f"http://127.0.0.1:{self._state['port']}{path}"
+    def _getOptional(self, path: str) -> Optional[dict]:
+        response = self._request('GET', path)
+        if response.status_code == 404:
+            return None
 
-    @property
-    def _headers(self) -> dict:
-        return {'X-Daemon-Token': self._state['token'], 'Content-Type': 'application/json'}
+        return self._getResponseData(response, expectedStatusCodes={200})
+
+    def _postAction(self, path: str) -> bool:
+        response = self._request('POST', path)
+        if response.status_code in (404, 409):
+            return False
+
+        self._getResponseData(response, expectedStatusCodes={200})
+        return True
 
     def createShare(self, filePaths, config, proxyConfig=None) -> ShareRecord:
         data = {'filePaths': filePaths, 'config': config, 'proxyConfig': proxyConfig}
-        response = requests.post(self.buildURL('/shares'), json=data, headers=self._headers, timeout=self.API_TIMEOUT)
-        return self._parseRecord(self._getResponseData(response, expectedStatusCodes={201}))
+        return self._parseRecord(self._requestData('POST', '/shares', {201}, json=data))
 
     def createDownload(self, url, destinationPath, resume=False, downloadAuth=None, pickupCode=None, authUser=None,
                        authPassword=None, recipientPrivateKey=None, encryptionKey=None) -> dict:
@@ -1234,56 +1299,37 @@ class DaemonClient:
             recipientPrivateKey = downloadAuth.recipientPrivateKey
             encryptionKey = downloadAuth.encryptionKey
 
-        response = requests.post(
-            self.buildURL('/downloads'),
+        return self._requestData(
+            'POST',
+            '/downloads',
+            {201},
             json={
                 'url': url, 'destinationPath': destinationPath, 'resume': resume, 'pickupCode': pickupCode,
                 'authUser': authUser, 'authPassword': authPassword,
                 'recipientPrivateKey': recipientPrivateKey, 'encryptionKey': encryptionKey,
             },
-            headers=self._headers,
-            timeout=self.API_TIMEOUT,
         )
-        return self._getResponseData(response, expectedStatusCodes={201})
 
     def listDownloads(self) -> list:
-        response = requests.get(self.buildURL('/downloads'), headers=self._headers, timeout=self.API_TIMEOUT)
-        return self._getResponseData(response, expectedStatusCodes={200})['downloads']
+        return self._requestData('GET', '/downloads', {200})['downloads']
 
     def getDownload(self, downloadId: str) -> Optional[dict]:
-        response = requests.get(self.buildURL(f'/downloads/{downloadId}'), headers=self._headers, timeout=self.API_TIMEOUT)
-        if response.status_code == 404:
-            return None
-
-        return self._getResponseData(response, expectedStatusCodes={200})
-
-    def _postDownloadAction(self, downloadId, action):
-        response = requests.post(self.buildURL(f'/downloads/{downloadId}/{action}'), headers=self._headers, timeout=self.API_TIMEOUT)
-        if response.status_code in (404, 409):
-            return False
-            
-        self._getResponseData(response, expectedStatusCodes={200})
-        return True
+        return self._getOptional(f'/downloads/{downloadId}')
 
     def pauseDownload(self, downloadId):
-        return self._postDownloadAction(downloadId, 'pause')
+        return self._postAction(f'/downloads/{downloadId}/pause')
 
     def resumeDownload(self, downloadId):
-        return self._postDownloadAction(downloadId, 'resume')
+        return self._postAction(f'/downloads/{downloadId}/resume')
 
     def waitForLink(self, shareId: str, timeout: float = CREATE_SHARE_TIMEOUT) -> Optional[dict]:
         """Poll GET /shares/{id} until link is available, then return the full share dict."""
         deadline = time.time() + timeout
         while time.time() < deadline:
-            response = requests.get(
-                self.buildURL(f'/shares/{shareId}'),
-                headers=self._headers,
-                timeout=self.API_TIMEOUT,
-            )
-            if response.status_code == 404:
+            shareData = self.getShare(shareId)
+            if shareData is None:
                 return None
 
-            shareData = self._getResponseData(response, expectedStatusCodes={200})
             status = DaemonClient._parseShareStatus(shareData['status'])
             if shareData['link'] and status in (ShareStatus.ONLINE, ShareStatus.COMPLETED):
                 return shareData
@@ -1296,55 +1342,30 @@ class DaemonClient:
         return None
 
     def listShares(self) -> list:
-        response = requests.get(self.buildURL('/shares'), headers=self._headers, timeout=self.API_TIMEOUT)
-        return self._getResponseData(response, expectedStatusCodes={200})['shares']
+        return self._requestData('GET', '/shares', {200})['shares']
 
     def getShare(self, shareId: str) -> Optional[dict]:
-        response = requests.get(
-            self.buildURL(f'/shares/{shareId}'),
-            headers=self._headers,
-            timeout=self.API_TIMEOUT,
-        )
-
-        if response.status_code == 404:
-            return None
-
-        return self._getResponseData(response, expectedStatusCodes={200})
-
-    def _postShareAction(self, shareId: str, action: str) -> bool:
-        response = requests.post(
-            self.buildURL(f'/shares/{shareId}/{action}'), headers=self._headers, timeout=self.API_TIMEOUT
-        )
-        if response.status_code in (404, 409):
-            return False
-
-        self._getResponseData(response, expectedStatusCodes={200})
-        return True
+        return self._getOptional(f'/shares/{shareId}')
 
     def stopShare(self, shareId: str) -> bool:
-        return self._postShareAction(shareId, 'stop')
+        return self._postAction(f'/shares/{shareId}/stop')
 
     def pauseShare(self, shareId: str) -> bool:
-        return self._postShareAction(shareId, 'pause')
+        return self._postAction(f'/shares/{shareId}/pause')
 
     def resumeShare(self, shareId: str) -> bool:
-        return self._postShareAction(shareId, 'resume')
+        return self._postAction(f'/shares/{shareId}/resume')
 
     def stopDaemon(self) -> bool:
-        response = requests.post(self.buildURL('/shutdown'), headers=self._headers, timeout=self.API_TIMEOUT)
-        self._getResponseData(response, expectedStatusCodes={200})
+        self._requestData('POST', '/shutdown', {200})
         return True
 
     def setHook(self, hookURL: str) -> bool:
-        response = requests.post(
-            self.buildURL('/hook'), json={'hook': hookURL}, headers=self._headers, timeout=self.API_TIMEOUT
-        )
-        self._getResponseData(response, expectedStatusCodes={200})
+        self._requestData('POST', '/hook', {200}, json={'hook': hookURL})
         return True
 
     def getJSON(self, path: str) -> dict:
-        response = requests.get(self.buildURL(path), headers=self._headers, timeout=self.API_TIMEOUT)
-        return self._getResponseData(response, expectedStatusCodes={200})
+        return self._requestData('GET', path, {200})
 
     def _parseRecord(self, data: dict) -> ShareRecord:
         return ShareRecord(
@@ -1425,6 +1446,13 @@ class InProcessDaemonManager(DaemonManager):
         return self._server is not None
 
     def start(self, hookURL=None):
+        # Our own server thread is authoritative: a transient /health failure (e.g. a socket
+        # error) must not make us spawn a second DaemonServer that overwrites daemon.json.
+        if self.ownsDaemon and self._serverThread.is_alive():
+            return False
+
+        self.stop()
+
         if DaemonClient.isRunning():
             self._setRunningDaemonHook(hookURL)
             return False

@@ -195,7 +195,7 @@ class ExternalTunnelClient:
                     # Try to extract URL (handle both plain text and JSON format)
                     matches = re.findall(urlPattern, line)
                     if matches:
-                        self.publicUrl = matches[0].rstrip('/')
+                        self.publicUrl = self._withScheme(matches[0].rstrip('/'))
                         logger.debug(f"Extracted tunnel URL: {self.publicUrl}")
                         return True
                 else:
@@ -207,6 +207,16 @@ class ExternalTunnelClient:
 
         logger.error(f"Timeout waiting for tunnel URL. Output: {outputLines}")
         return False
+
+    def _withScheme(self, url: str) -> str:
+        """Some tunnels print a bare 'host:port' (bore prints 'bore.pub:7835'), which
+        browsers and the CLI downloader can't open as a link. Such a tunnel forwards
+        raw TCP without terminating TLS, so the link is plain http unless the config
+        sets 'url_scheme'."""
+        if re.match(r'^[a-zA-Z][a-zA-Z0-9+.-]*://', url):
+            return url
+
+        return f"{self.config.get('url_scheme', 'http')}://{url}"
 
     def listen(self):
         """Keep tunnel alive while process is running"""

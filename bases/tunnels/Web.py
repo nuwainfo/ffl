@@ -1707,8 +1707,13 @@ class WebTunnelClient(_HeartbeatedSocket):
                 f'{extraHeaderLines}\r\n'
             )
 
+            upgradeStartedAt = time.monotonic()
             rawSocket.sendall(request.encode('ascii'))
             responseHead = SocketReader(rawSocket).readHTTPHead()
+            logger.debug(
+                'Web tunnel WebSocket upgrade of %s answered in %.0fms', parsedURL.path,
+                (time.monotonic() - upgradeStartedAt) * 1000,
+            )
             statusLine, *headerLines = responseHead.decode('iso-8859-1').split('\r\n')
 
             if not statusLine.startswith('HTTP/') or ' 101 ' not in f' {statusLine} ':
@@ -1734,7 +1739,9 @@ class WebTunnelClient(_HeartbeatedSocket):
 
     def _connectSocket(self, parsedURL, timeout):
         port = parsedURL.port or http.client.HTTPS_PORT
+        connectStartedAt = time.monotonic()
         rawSocket = self.dialer.dial(parsedURL.hostname, port, timeout)
+        tlsStartedAt = time.monotonic()
 
         # Same workaround bases.Utils.StallResilientAdapter applies to the
         # requests-based upload/download path: Python 3.12 + OpenSSL 3.x has a
@@ -1748,7 +1755,12 @@ class WebTunnelClient(_HeartbeatedSocket):
             pinnedVersion = ssl.TLSVersion.TLSv1_2
 
         context = TunnelSSLContext.shared(pinnedVersion)
-        return context.wrap_socket(rawSocket, server_hostname=parsedURL.hostname)
+        tlsSocket = context.wrap_socket(rawSocket, server_hostname=parsedURL.hostname)
+        logger.debug(
+            'Web tunnel connected to %s:%s: TCP (incl. DNS) %.0fms, TLS handshake %.0fms', parsedURL.hostname, port,
+            (tlsStartedAt - connectStartedAt) * 1000, (time.monotonic() - tlsStartedAt) * 1000,
+        )
+        return tlsSocket
 
     async def listen(self):
         cycleStartedAt = time.monotonic()

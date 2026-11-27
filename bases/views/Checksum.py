@@ -27,6 +27,10 @@ class ChecksumController(BaseController):
 
     def getChecksumStatus(self) -> HTTPResult:
         """GET /checksum — download integrity verification polling endpoint."""
+        
+        # A client verifying its checksum has not finished yet: keep any pending /complete wait going.
+        self.session.httpDownloadCompletionStore.recordClientActivity()
+        
         responseData = self.session.checksumStore.getResponseData()
         recipientAuth = self.session.config.recipientAuth
         if recipientAuth and recipientAuth.requiresPubkey():

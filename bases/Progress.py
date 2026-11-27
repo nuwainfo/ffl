@@ -20,10 +20,11 @@
 import time
 import logging
 import shutil
+import sys
 
 from tqdm import tqdm
 
-from bases.Utils import formatSize, ONE_MB
+from bases.Utils import formatSize, getEnv, ONE_MB
 from bases.I18n import _
 
 # Terminal width threshold for switching to compact format
@@ -101,6 +102,13 @@ class Progress:
         '{n_fmt}/{total_fmt} [{elapsed}<{remaining}, {rate_fmt}]{postfix}'
     )
 
+    # Seconds between bar redraws. A terminal gets a smooth bar (up to 10 redraws a
+    # second); a redirected stream (a log file, a pipe, a service journal) keeps every
+    # redraw forever, so it gets at most one a second. Finishing or failing a
+    # transfer always redraws once more (finishBar), so the final state is never lost.
+    TTY_REFRESH_INTERVAL = getEnv('FFL_PROGRESS_TTY_REFRESH_INTERVAL', 0.1)
+    NON_TTY_REFRESH_INTERVAL = getEnv('FFL_PROGRESS_NON_TTY_REFRESH_INTERVAL', 1.0)
+
     def __init__(
         self, totalSize, sizeFormatter=None, loggerCallback=print, logInterval=2.0, useBar=False, barFormat=None,
         description=None, unit='B', unitScale=False, leave=True, updateCallback=None
@@ -128,6 +136,12 @@ class Progress:
         if self.useBar:
             self._initProgressBar()
 
+    @property
+    def refreshInterval(self):
+        """The bar's minimum seconds between redraws for the stream it draws on (tqdm's stderr)."""
+        isTerminal = sys.stderr is not None and sys.stderr.isatty()
+        return Progress.TTY_REFRESH_INTERVAL if isTerminal else Progress.NON_TTY_REFRESH_INTERVAL
+
     def _initProgressBar(self):
         """Initialize the tqdm progress bar."""
         try:
@@ -152,6 +166,7 @@ class Progress:
             if not self.barFormat:
                 self.barFormat = defaultBarFormat
 
+            refreshInterval = self.refreshInterval
             self.pbar = BitmathTqdm(
                 total=total,
                 desc=self.description,
@@ -161,12 +176,14 @@ class Progress:
                 ascii=False,
                 unit=self.unit,
                 unitScale=self.unitScale,
-                bar_format=self.barFormat
+                bar_format=self.barFormat,
+                mininterval=refreshInterval
             )
         except Exception:
             total = None if (self.totalSize is None or self.totalSize <= 0) else self.totalSize
             self.pbar = tqdm(
-                total=total, desc=self.description, unit=self.unit, unit_scale=self.unitScale, leave=self.leave
+                total=total, desc=self.description, unit=self.unit, unit_scale=self.unitScale, leave=self.leave,
+                mininterval=self.refreshInterval
             )
 
     def update(self, bytesTransferred, forceLog=False, extraText="", forceFinish=False):
@@ -192,11 +209,10 @@ class Progress:
             if increment > 0:
                 self.pbar.update(increment)
 
-            # Method 1: Use postfix (appears after the progress bar)
-            if extraText:
-                self.pbar.set_postfix_str(f" {extraText}")
-            else:
-                self.pbar.set_postfix_str("")
+            # Method 1: Use postfix (appears after the progress bar). refresh=False: this
+            # runs for every chunk, and tqdm's default refresh=True would redraw on each one
+            # regardless of mininterval; the next throttled redraw picks the postfix up.
+            self.pbar.set_postfix_str(f" {extraText}" if extraText else "", refresh=False)
 
             # Method 2: Alternative - modify description (appears before the bar)
             # if extraText:

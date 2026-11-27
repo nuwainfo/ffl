@@ -58,6 +58,9 @@ class E2EEController(BaseController):
             # Return silent 404 if E2EE not enabled
             return self._buildNotFoundResult("[E2EE] E2EE not enabled, returning silent 404 for /e2ee/tags")
 
+        # A client fetching tags is still decrypting: keep any pending /complete wait going.
+        self.session.httpDownloadCompletionStore.recordClientActivity()
+
         try:
             startChunk = int(args.get('start', ['0'])[0])
             count = int(args.get('count', ['0'])[0])
@@ -72,15 +75,9 @@ class E2EEController(BaseController):
             logger.warning(f"[E2EE] Invalid count parameter: {count}")
             return HTTPResult(status=HTTPStatus.BAD_REQUEST, body=f"Invalid count parameter: {count}".encode())
 
-        # Load all tags from E2EEManager for specified stream
-        allTags = self.session.e2eeManager.getTags(streamId)
-        logger.debug(f"[E2EE] Total tags available for stream '{streamId}': {len(allTags)}")
+        requestedTags = self.session.e2eeManager.getTagsInRange(streamId, startChunk, count)
 
-        # Filter tags by range
-        endChunk = startChunk + count
-        requestedTags = [tag for tag in allTags if startChunk <= tag['chunkIndex'] < endChunk]
-
-        logger.debug(f"[E2EE] Returning {len(requestedTags)} tags for range [{startChunk}, {endChunk})")
+        logger.debug(f"[E2EE] Returning {len(requestedTags)} tags for range [{startChunk}, {startChunk + count})")
 
         return self._buildJSONResult({'tags': requestedTags})
 

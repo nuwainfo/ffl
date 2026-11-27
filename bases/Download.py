@@ -31,7 +31,7 @@ import urllib.parse
 from abc import ABC, abstractmethod
 from collections import deque
 from dataclasses import dataclass
-from typing import Optional, Tuple, Callable
+from typing import Any, Callable, Optional, Tuple
 from urllib.parse import urlparse, unquote
 
 import requests
@@ -873,9 +873,17 @@ class Downloader(ABC):
         return thread
 
     @staticmethod
-    def _parseStatusError(statusData: Optional[dict]) -> Optional[Exception]:
-        """Build a server-reported exception (if any) from a /status response body."""
-        error = statusData.get('error') if statusData else None
+    def _parseStatusError(statusData: Any) -> Optional[Exception]:
+        """Build a server-reported exception (if any) from a /status response body.
+
+        _sendHTTPRequest returns the raw text when the body is not JSON. Only an FFL /status JSON
+        object can report an error; an HTML page answering 200 (proxy, captive portal, relay error
+        page) reports none, so the caller surfaces its original transport error instead.
+        """
+        if not isinstance(statusData, dict):
+            return None
+
+        error = statusData.get('error')
         if not error:
             return None
 
@@ -1387,7 +1395,8 @@ class HTTPDownloader(Downloader):
 
         Mirrors the WebRTC /complete ACK so the server can safely call
         _handlePostDownloadActions() after the relay has fully drained.
-        Errors are suppressed — the server will timeout gracefully after 30s.
+        Errors are suppressed: the server stops waiting once this client goes idle
+        (see bases.Session.HTTPDownloadCompletionStore).
         """
         try:
             completeURL = self._buildURL(baseURL, "complete")
