@@ -27,10 +27,10 @@ The link is the interface; P2P is an optimization, not a requirement imposed on 
 
 - 📡 **Direct P2P sharing** — Native TCP/QUIC and WebRTC, with automatic relay fallback and resume support when the source supports it.
 - 🧑‍💻 **Zero-install for recipients** — Download via modern browsers, `curl`, or `ffl`; ordinary HTTP clients use the HTTP(S) route.
-- 📁 **Folder & batch transfers** — Stream TB-scale data or `stdin` directly without zip/encrypt first.
+- 📁 **Folder & batch transfers** — Stream large files, folders, or `stdin` without creating a ZIP or encrypted copy first.
 - 🔐 **Optional end-to-end encryption** — Add `--e2ee` to protect file contents against passive relay observation and in optional server storage.
-- 🚀 **Programmable delivery & verification** — CLI, JSON/events, language bindings, VFS, and [MCP](https://github.com/nuwainfo/ffl-mcp); verify recipients via pickup codes or public keys.
-- 🏠 **LAN & continuous delivery** — Share locally with `default:lan`, or publish new delivery folders with `--watch` and receive them with `--follow`.
+- 🚀 **Programmable delivery & verification** — CLI, JSON output, unified transfer events, language bindings, VFS, and [MCP](https://github.com/nuwainfo/ffl-mcp); verify recipients via pickup codes or public keys.
+- 🏠 **LAN & continuous delivery** — Share locally with `default:lan`, publish new delivery folders with `--watch` / `--follow`, or manage multiple active shares with the daemon.
 - 🧰 **Built-in & pluggable tunnels** (Cloudflare, ngrok, self-hosted) — Supports proxies like Tor.
 - 🧱 **Portable and embeddable** — [Actually Portable Executable (APE)](https://justine.lol/ape.html), native builds for Windows, Linux and macOS, and Docker.
 - ☁️ **Optional temporary upload to server** (account required) when both sides can’t be online simultaneously.
@@ -93,7 +93,7 @@ You can download the [latest release](https://github.com/nuwainfo/ffl/releases/)
 > **Note:** Native builds are currently **x86_64 only** for Windows and Linux.
 > **macOS** builds support both Intel and Apple Silicon (ARM64).
 >
-> If you are on **Linux ARM64** (e.g., Raspberry Pi), please use **Option 2 (APE)**.
+> Linux native releases offer glibc 2.28+ and 2.35+ builds; choose the highest baseline supported by your system. For musl-based Linux (e.g., Alpine), or **Linux ARM64** (e.g., Raspberry Pi), use **Option 2 (APE)**. See the [release assets](https://github.com/nuwainfo/ffl/releases/latest) for platform details.
 
 **Linux / macOS**
 ```bash
@@ -204,6 +204,9 @@ ffl /path/to/folder
 # (use @files.txt for lists, or --exclude to filter files)
 ffl file1.mp4 file2.jpg my_folder/
 
+# Wildcard matching (also handled by ffl when the shell passes the pattern through)
+ffl "*.txt"
+
 # Pipe data from stdin, --name is optional
 mysqldump my_db | ffl - --name "db_backup.sql"
 ```
@@ -212,7 +215,7 @@ You’ll get a shareable link like:
 `https://4567.81.fastfilelink.com/abcd1234`
 
 * **Recipient:** Can download via Browser or CLI (e.g., `curl -o file.zip <URL>`).
-* **Method:** Current ffl clients negotiate direct **TCP/HTTP or UDP/QUIC**; browsers use **WebRTC**. HTTP(S) relay fallback is available when direct connectivity fails. Keep the sender running until delivery completes.
+* **Method:** Current ffl clients negotiate direct **TCP/TLS (HTTPS) or UDP/QUIC**; browsers use **WebRTC**. Direct TCP uses TLS since v4.2.4. If a direct connection fails during a transfer, compatible clients can automatically resume over HTTP(S) when the source supports replay. Keep the sender running until delivery completes.
 
 > **Note:** `curl` and `wget` use HTTP(S), not ffl's P2P negotiation. Public links normally use a relay; LAN links connect directly. Use `ffl` or the browser download page for `--e2ee` shares so contents can be decrypted.
 
@@ -227,7 +230,7 @@ ffl https://4567.81.fastfilelink.com/abcd1234
 ```
 
 * Negotiates native **TCP/QUIC P2P** when supported, with WebRTC and HTTP(S) fallback as available.
-* Can resume over HTTP(S) after direct-transfer failures. Use `--resume` when restarting an interrupted download; uncached streams have limited replay capability.
+* Automatically falls back and resumes over HTTP(S) after direct-transfer failures when the source supports replay. Use `--resume` when restarting an interrupted download; uncached streams have limited replay capability.
 
 ### 🏠 Share on your local network
 
@@ -292,14 +295,15 @@ These options work for both **sharing** and **downloading**:
 
 ```
   --proxy PROXY         Proxy for supported outbound connections.
-                        SOCKS5 (default): tunnel and HTTP requests.
-                        HTTP/HTTPS proxies: HTTP requests only.
+                        SOCKS5 and HTTP(S) CONNECT proxies support tunnel
+                        connections and HTTP requests.
                         Formats:
                         - 127.0.0.1:9050 (defaults to SOCKS5, e.g., for Tor)
-                        - socks5://user:pass@host:port
-                        - http://user:pass@host:port
+                        - socks5[h]://user:pass@host:port
+                        - http[s]://user:pass@host:port
   --hook WEBHOOK_URL    Webhook URL or file path (e.g., events.jsonl) to monitor real-time transfer events.
   --log-level LEVEL     Set logging level (DEBUG, INFO, WARNING, ERROR) or path to config file.
+  --log-file FILE       Append diagnostic logs to a file instead of the terminal (v4.2.5+).
   --enable-reporting    Enable error reporting to FastFileLink server for diagnostics. *Disabled by default.*
   --version             Show version information and enabled addons.
 ```
@@ -334,6 +338,7 @@ Options (most useful ones):
   --resume                 Resume a previously interrupted upload
   --pause PERCENTAGE       Pause upload at specific percentage (1–99, requires --upload)
   --json FILE              Output link and settings to a JSON file
+  --disable-clipboard      Do not automatically copy the generated link to the clipboard
 ```
 
 ### 📥 Downloading
@@ -486,6 +491,8 @@ For an agent-to-human handoff, share the generated report and return its browser
 
 Use [ffl-mcp](https://github.com/nuwainfo/ffl-mcp) to expose transfers as agent tools, or the CLI directly from scripts and CI. Hosts that need deeper control can use [embedded mode and VFS](#5--for-developers-embedded-mode). You can stop foreground sharing with `Ctrl+C`.
 
+**Cloud agents and restricted networks:** When direct connections are unavailable in a managed sandbox, use `--preferred-tunnel default:web --force-relay`. HTTP CONNECT and SOCKS5 proxy support, along with custom CA bundles via `SSL_CERT_FILE`, help FFL operate in enterprise and agent environments. The configured network policy still applies; see [ffl-mcp](https://github.com/nuwainfo/ffl-mcp) for integration details.
+
 **Lifecycle Control & JSON Output**
 
 Use `--max-downloads` to auto-close the server after success:
@@ -548,12 +555,14 @@ Only **new direct child folders** are published, once unchanged for the settle p
 
 **Background sharing**
 
-Use `ffl daemon` to start a background service, then run normal share commands. `ffl shares list` lists managed shares, `ffl shares stop <ID>` stops one, and `ffl daemon --stop` stops the service and its shares. With the Database addon enabled, `ffl shares history` shows past sharing activity.
+Use `ffl daemon` to start a background service, then run normal share commands. `ffl shares list` lists managed shares, `ffl shares stop <ID>` stops one, and `ffl daemon --stop` stops the service and its shares. With the Database addon enabled, `ffl shares history` shows past sharing activity. The daemon can manage concurrent shares over a shared tunnel, making it useful as a long-running delivery service. In builds with the GUI addon, the desktop dashboard also supports multiple shares and downloading FFL links.
 
 
 ### 4. 🚀 Using Tunnels
 
 `ffl` supports various tunnels for NAT traversal. By default, `ffl` comes with a built-in tunnel called `default`.
+
+The built-in tunnel supports both TCP (Bore) and Web Proxy routes. Web Proxy tunnels use WebSocket-based transport and support HTTP CONNECT proxies; dual-stack connection setup uses Happy Eyeballs (v4.2.5+).
 
 The built-in tunnel can also be selected explicitly: `default:tcp` (Bore), `default:web` (web proxy), `default:lan` (local network), or `default:loopback` (this machine only). These select the link's routing, not a mandatory file-transfer protocol; native P2P negotiation is automatic.
 
@@ -676,6 +685,8 @@ The built-in tunnel can also be selected explicitly: `default:tcp` (Bore), `defa
   👉 **Check out the guide:** [How to self-host a sish tunnel for ffl](https://github.com/nuwainfo/ffl/wiki/Self%E2%80%90host-a-sish-tunnel)
 
 
+**Custom ICE servers:** Configure `~/.fastfilelink/ice.json` to select your own STUN/TURN services. The `ice_servers` array contains objects with `urls` and optional TURN `username` and `credential` fields. WebRTC supports STUN/TURN; native P2P uses the STUN entries. Without a usable configuration, FFL uses its built-in defaults.
+
 ### 5. 🔌 For Developers: Embedded Mode
 
 `ffl` is the executable form of the FFL delivery engine, not just a standalone CLI. Embed that same engine in your application using language bindings or the lower-level Embedded Mode interfaces. The application controls its own data sources, user experience, and transfer lifecycle while FFL handles delivery.
@@ -687,6 +698,18 @@ The built-in tunnel can also be selected explicitly: `default:tcp` (Bore), `defa
 # Example: Stream real-time events to a local JSONL file instead of a Webhook
 ffl ./artifacts --hook events.jsonl
 ```
+
+**Unified transfer events (v4.2.3+):** Instead of implementing separate lifecycle handlers for HTTP, WebRTC, TCP and QUIC, integrations can subscribe to the common event names:
+
+| Event | Meaning |
+| --- | --- |
+| `/share/available` | Share is ready |
+| `/transfer/create` | Transfer started |
+| `/transfer/progress` | Transfer progress |
+| `/transfer/complete` | Transfer completed |
+| `/transfer/fail` | Transfer failed |
+
+Transport-specific events remain available for diagnostics and advanced integrations.
 
 **Language bindings & integrations:**
 
@@ -708,6 +731,8 @@ Both implementations bundle the **APE version (`ffl.com`)** as their core engine
 > * [Embedded Mode & Event Hooks](https://github.com/nuwainfo/ffl/wiki/Embedded-Mode-&-Event-Hooks)
 > * [VFS Implementation Guide](https://github.com/nuwainfo/ffl/wiki/VFS-Implementation-Guide)
 
+
+**Extending the engine:** External Python addons can extend FFL through its addon and event system, including reader creation hooks. Configure `extra_addons` and optional `addon_folders` in `~/.fastfilelink/addons.json`; the adjacent `addons/` directory is also searched. External addons must be explicitly enabled by name. Only load code you trust, and use dependencies compatible with your build.
 
 ### 6. 📥 Downloading with ffl (wget replacement)
 
@@ -890,9 +915,9 @@ Traditional cloud drives like Google Drive aren't ideal here, since they require
 A big driver behind the Cosmopolitan Libc / APE work was very simple:  
 I wanted a way to send my phone photos to my family easily, on almost any device 😅
 
-The current WebRTC engine uses [ffl-datachannel](https://github.com/nuwainfo/ffl-datachannel), built on libdatachannel, libjuice, and usrsctp; it replaces the earlier aiortc implementation. Native TCP/QUIC transport is provided by [ffl-p2p](https://github.com/nuwainfo/ffl-p2p).
+The default WebRTC engine uses [ffl-datachannel](https://github.com/nuwainfo/ffl-datachannel), built on libdatachannel, libjuice, and usrsctp with GnuTLS for hardware-accelerated encryption where supported. It replaces the earlier aiortc implementation as the default. Native TCP/TLS and QUIC transport is provided by [ffl-p2p](https://github.com/nuwainfo/ffl-p2p). TCP and UDP negotiation paths recover independently, and the delivery engine can fall back to HTTP(S) rather than requiring a direct connection.
 
-The APE foundation is being opened through [python-ape](https://github.com/bear0330/python-ape) and [pythoncosmofy](https://github.com/bear0330/pythoncosmofy). Release v4.2.2 updates its embedded OpenSSL to 3.6. See the [release notes](https://github.com/nuwainfo/ffl/releases) for platform and build changes; the APE packaging process is not fully contained in this repository.
+The APE foundation is being opened through [python-ape](https://github.com/bear0330/python-ape) and [pythoncosmofy](https://github.com/bear0330/pythoncosmofy). The APE build uses embedded OpenSSL 3.6 (introduced in v4.2.2), and recent releases include Android and ARM64 compatibility fixes. See the [release notes](https://github.com/nuwainfo/ffl/releases) for platform and build changes; the APE packaging process is not fully contained in this repository.
 
 ---
 
