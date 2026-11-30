@@ -1,40 +1,60 @@
-# FastFileLink CLI (ffl)
+# FastFileLink (ffl)
 
-### Transfer for humans and agents.
+### The Portable Data Delivery Layer
+
+**For Humans, Applications, and AI Agents.**
 
 [![License](https://img.shields.io/github/license/nuwainfo/ffl?style=flat-square)](./LICENSE)
 [![Release](https://img.shields.io/github/v/release/nuwainfo/ffl?style=flat-square)](https://github.com/nuwainfo/ffl/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/nuwainfo/ffl/total?style=flat-square)](https://github.com/nuwainfo/ffl/releases/latest)
 [![Docker Pulls](https://img.shields.io/docker/pulls/fastfilelink/ffl?style=flat-square)](https://hub.docker.com/r/fastfilelink/ffl)
 
-**FastFileLink CLI (ffl)** is a file-delivery tool for people, scripts, and AI agents. Turn a file, folder, or stream into a link: a person opens it in a browser, another agent downloads it with the CLI or [MCP](https://github.com/nuwainfo/ffl-mcp). Native TCP/QUIC P2P, WebRTC, and HTTP(S) fallback connect both sides without a required cloud-storage upload or an account for direct sharing.
+**FastFileLink (FFL)** is a portable data delivery layer that turns files, folders, and streams into links. Share data directly from where it lives — a personal device, an application, a container, or an AI agent's workspace — without having to upload it to cloud storage first.
 
-Send a photo album to a friend, a build to a teammate, or a model checkpoint between local AI workers. **One transfer engine, from human handoff to agent pipeline**—available as an [*Actually Portable*](https://justine.lol/ape.html) executable and native builds.
+**One transfer engine, three ways to use it.** Built around standard HTTPS links, FFL combines native TCP/QUIC P2P, browser WebRTC, and HTTP(S) fallback. The recipient can be a person opening a browser, an application consuming a stream, or an agent retrieving an artifact. Direct sharing requires no account.
 
-`ffl` brings these capabilities together:
+| For | What you can do | Get started |
+| --- | --- | --- |
+| **Humans** | Send photos, folders, and large files with a link anyone can open in a browser. | [Quickstart](#quickstart) · [Android app](https://play.google.com/store/apps/details?id=com.fastfilelink.wrapper) |
+| **Applications** | Embed delivery in your software, stream generated data, distribute builds, and track transfer events. | [Python](https://github.com/nuwainfo/ffl-python) · [JavaScript (Node.js)](https://github.com/nuwainfo/ffl-js) · [Java](https://github.com/nuwainfo/ffl-java) · [Embedded Mode](#5--for-developers-embedded-mode) |
+| **AI Agents** | Deliver reports to people, exchange datasets and checkpoints between agents, and hand off artifacts using links instead of putting large payloads into model context. | [ffl-mcp](https://github.com/nuwainfo/ffl-mcp) · [Automation Tips](#3--automation-tips) |
+
+```mermaid
+flowchart TD
+    H["Humans"] --> CLI["CLI / Android app"]
+    A["Applications"] --> SDK["Python / JavaScript / Java SDKs"]
+    AI["AI Agents"] --> MCP["MCP / CLI"]
+    CLI --> CORE
+    SDK --> CORE
+    MCP --> CORE
+    CORE["FastFileLink · Shared transfer engine<br/>Files · Folders · Streams · Optional E2EE"]
+    CORE --> P2P["Direct P2P<br/>TCP / QUIC / WebRTC"]
+    CORE --> HTTP["HTTP(S)<br/>Relay fallback / LAN"]
+    P2P --> R["Recipients · Browser / CLI / Application / Agent"]
+    HTTP --> R
+```
+
+### What makes FFL a data delivery layer?
+
+The link is the interface; P2P is an optimization, not a requirement imposed on the recipient. FFL uses an ordinary HTTP-based delivery interface with public HTTPS links, upgrades to direct transfer where supported, and falls back to HTTP(S) when direct connectivity fails. That lets the same delivery fit a browser, a script, or an agent workflow without requiring them to run identical software.
 
 - 📡 **Direct P2P sharing** — Native TCP/QUIC and WebRTC, with automatic relay fallback and resume support when the source supports it.
-- 🧑‍💻 **Zero-install for recipients** — Download instantly via modern browsers, `curl`, or `ffl`, etc.
+- 🧑‍💻 **Zero-install for recipients** — Download via modern browsers, `curl`, or `ffl`; ordinary HTTP clients use the HTTP(S) route.
 - 📁 **Folder & batch transfers** — Stream TB-scale data or `stdin` directly without zip/encrypt first.
-- 🔐 **Optional end-to-end encryption** — Add `--e2ee` to protect file contents across direct transfers, relays, and optional server storage.
-- 🚀 **Human & agent handoffs** — Browser links for people; CLI, JSON/events, and [MCP](https://github.com/nuwainfo/ffl-mcp) for agents. Verify recipients via pickup codes or public keys.
-- 🧱 **Actually Portable Executable (APE)** + native builds for **Windows, Linux, macOS**. Embeddable.
-- 🧰 **Built-in & pluggable tunnels** (Cloudflare, ngrok, self-hosted) — Supports proxies like Tor.
+- 🔐 **Optional end-to-end encryption** — Add `--e2ee` to protect file contents against passive relay observation and in optional server storage.
+- 🚀 **Programmable delivery & verification** — CLI, JSON/events, language bindings, VFS, and [MCP](https://github.com/nuwainfo/ffl-mcp); verify recipients via pickup codes or public keys.
 - 🏠 **LAN & continuous delivery** — Share locally with `default:lan`, or publish new delivery folders with `--watch` and receive them with `--follow`.
+- 🧰 **Built-in & pluggable tunnels** (Cloudflare, ngrok, self-hosted) — Supports proxies like Tor.
+- 🧱 **Portable and embeddable** — [Actually Portable Executable (APE)](https://justine.lol/ape.html), native builds for Windows, Linux and macOS, and Docker.
 - ☁️ **Optional temporary upload to server** (account required) when both sides can’t be online simultaneously.
 
-⚡ At a glance: **Think `croc` or `magic-wormhole`, but the recipient uses a standard browser/HTTPS link — no software installation required.**
-> 📊 **How does it compare to other tools?** See our [Comparison Guide](https://github.com/nuwainfo/ffl/wiki/Comparison-with-Other-File-Transfer-Tools)
+> 📊 **How does it compare to other tools?** See our [Comparison Guide](https://github.com/nuwainfo/ffl/wiki/Comparison-with-Other-File-Transfer-Tools).
 
 👉 **Official site:** <https://fastfilelink.com>  
 🛠️ **CLI website:** <https://cli.fastfilelink.com>
 
-This simple demo shows how I sent `ffl.com` from **Windows (x64)** to **Android (arm64)** and **used it directly** to transfer photos back.
-
-![Demo](dist/demo.gif)
-
 <details>
-<summary><b>🌐 Want to see a browser download? (Click to expand)</b></summary>
+<summary><b>🌐 See a zero-install browser download (Click to expand)</b></summary>
 <br>
 
 The recipient doesn't need to install anything!  
@@ -44,17 +64,13 @@ https://github.com/user-attachments/assets/fe0d6bc6-3116-4633-9c42-41566fe5fd30
 
 </details>
 
-Workflows like this also pair naturally with tools such as [llamafile](https://github.com/mozilla-ai/llamafile).
-
-For local LLMs and agent workflows, the useful distinction is **moving the artifact itself without staging it in cloud storage**. Share datasets, generated reports, or checkpoints over LAN/P2P, pass the link through your existing orchestration, and let the next worker fetch the bytes. Direct sharing has no cloud-storage quota; practical limits are your network, disk, and how long the sender stays available. Add `--e2ee` for file-content privacy across relay fallback.
-
 ---
 
 ## Table of Contents
 
 - [Installation](#installation)
-- [Why APE and Native?](#why-both-ape-and-native-executables-exist)
 - [Quickstart](#quickstart)
+- [Why APE and Native?](#why-both-ape-and-native-executables-exist)
 - [CLI Reference](#cli-reference-short-version)
 - [Features & Advanced Usage](#features--advanced-usage)
   - [1. E2EE & Authentication](#1--end-to-end-encryption--authentication)
@@ -188,21 +204,6 @@ ffl upgrade
 
 ---
 
-## Why Both APE and Native Executables Exist
-
-The **APE** ([Actually Portable Executable](https://justine.lol/ape.html)) build is cross-platform and runs on many OSes by emulating a POSIX environment (via [Cosmopolitan Libc](https://justine.lol/cosmopolitan/)). This is powerful but makes platform-specific optimizations harder.
-
-So ffl also ships **native builds**:
-
-- Windows native build includes `winloop`
-- Linux/macOS builds use `uvloop`
-- Native builds can be smaller (e.g. no ARM64 inside x86_64 binary)
-- In rare cases where the APE build has issues, native builds are a good fallback
-
-If you just want “runs everywhere with zero setup”, use **APE**.  
-If you care about maximum performance and smaller size on a specific platform, use **native**.
-Don't worry too much about speed. In most cases, APE and native builds run almost equally fast. The main difference is binary size and platform-specific polish.
-
 ## Quickstart
 
 ### 🔁 Share a file, folder, or stream
@@ -265,6 +266,33 @@ docker run --rm --network host -v "$(pwd):/data" fastfilelink/ffl myfile
 💡 Tip: Using Docker is ideal for environments where you cannot or do not want to execute external binaries. Just remember to mount your volumes.
 
 For the complete command usage, please see https://hub.docker.com/r/fastfilelink/ffl
+
+---
+
+## Why Both APE and Native Executables Exist
+
+The **APE** ([Actually Portable Executable](https://justine.lol/ape.html)) build is cross-platform and runs on many OSes by emulating a POSIX environment (via [Cosmopolitan Libc](https://justine.lol/cosmopolitan/)). This is powerful but makes platform-specific optimizations harder.
+
+So ffl also ships **native builds**:
+
+- Windows native build includes `winloop`
+- Linux/macOS builds use `uvloop`
+- Native builds can be smaller (e.g. no ARM64 inside x86_64 binary)
+- In rare cases where the APE build has issues, native builds are a good fallback
+
+If you just want “runs everywhere with zero setup”, use **APE**.  
+If you care about maximum performance and smaller size on a specific platform, use **native**.
+Don't worry too much about speed. In most cases, APE and native builds run almost equally fast. The main difference is binary size and platform-specific polish.
+
+<details>
+<summary><b>🧱 APE demo: Windows (x64) → Android (arm64)</b></summary>
+<br>
+
+This simple demo shows how I sent `ffl.com` from **Windows (x64)** to **Android (arm64)** and **used it directly** to transfer photos back.
+
+![Demo](dist/demo.gif)
+
+</details>
 
 ---
 
@@ -463,6 +491,10 @@ With the Brand addon (not included in `fflo.com`), customize the recipient's dow
 
 ### 3. 🤖 Automation Tips
 
+Workflows like this also pair naturally with tools such as [llamafile](https://github.com/mozilla-ai/llamafile).
+
+For local LLMs and agent workflows, the useful distinction is **moving the artifact itself without staging it in cloud storage**. Share datasets, generated reports, or checkpoints over LAN/P2P, pass the link through your existing orchestration, and let the next worker fetch the bytes. Direct sharing has no cloud-storage quota; practical limits are your network, disk, and how long the sender stays available. Add `--e2ee` for file-content privacy across relay fallback.
+
 For an agent-to-human handoff, share the generated report and return its browser link. For agent-to-agent delivery, start `ffl ./artifacts --e2ee --json handoff.json --hook events.jsonl`, pass the JSON `link` to the next worker, and have it run `ffl download <URL> --resume`. Your orchestrator owns link exchange and process lifetime; ffl handles the transfer.
 
 Use [ffl-mcp](https://github.com/nuwainfo/ffl-mcp) to expose transfers as agent tools, or the CLI directly from scripts and CI. Hosts that need deeper control can use [embedded mode and VFS](#5--for-developers-embedded-mode). You can stop foreground sharing with `Ctrl+C`.
@@ -659,7 +691,7 @@ The built-in tunnel can also be selected explicitly: `default:tcp` (Bore), `defa
 
 ### 5. 🔌 For Developers: Embedded Mode
 
-`ffl` is designed not just as a standalone tool, but as a robust engine that can be embedded into other applications. Our "Embedded Mode" provides the necessary plumbing to integrate secure P2P transfers into your own software.
+`ffl` is the executable form of the FFL delivery engine, not just a standalone CLI. Embed that same engine in your application using language bindings or the lower-level Embedded Mode interfaces. The application controls its own data sources, user experience, and transfer lifecycle while FFL handles delivery.
 
 * **Virtual File System (`--vfs` / `vfs://`)**: `--vfs` exposes a local source through a VFS server. Embedded hosts can also implement the VFS protocol for sources such as Android's `content://` providers and pass a `vfs://` URI to ffl for sharing.
 * **Event Hooks (`--hook`)**: Monitor transfer progress, connection status, and errors in real-time. While the standard usage takes a **Webhook URL** to POST events, you can also provide a **local file path** to stream events as JSON Lines (JSONL)—perfect if you want to parse logs directly without setting up a dedicated server.
@@ -669,8 +701,19 @@ The built-in tunnel can also be selected explicitly: `default:tcp` (Bore), `defa
 ffl ./artifacts --hook events.jsonl
 ```
 
+**Language bindings & integrations:**
+
+| Integration | Runtime |
+| --- | --- |
+| [ffl-python](https://github.com/nuwainfo/ffl-python) | Python |
+| [ffl-js](https://github.com/nuwainfo/ffl-js) | JavaScript / Node.js |
+| [ffl-java](https://github.com/nuwainfo/ffl-java) | Java |
+| [ffl-mcp](https://github.com/nuwainfo/ffl-mcp) | MCP-compatible AI agents |
+
+The language bindings are built on [APEBind](https://github.com/nuwainfo/apebind) and reuse the bundled FFL executable. A browser-hosted sender using [unkernel](https://github.com/pithings/unkernel) and browser-native WebRTC has also been prototyped; browser support in ffl-js is a development direction, not a released SDK API.
+
 **Real-world Validation:**
-This architecture powers both our [Official Android App](https://play.google.com/store/apps/details?id=com.fastfilelink.wrapper) and our [MCP Server (ffl-mcp)](https://github.com/nuwainfo/ffl-mcp). 
+This architecture powers both our [Official Android App](https://play.google.com/store/apps/details?id=com.fastfilelink.wrapper) and our [MCP Server (ffl-mcp)](https://github.com/nuwainfo/ffl-mcp).
 
 Both implementations bundle the **APE version (`ffl.com`)** as their core engine and utilize `--hook` to precisely track sharing and download progress, ensuring a seamless and responsive user experience even in complex mobile or AI-driven environments.
 
@@ -811,6 +854,8 @@ See [Features & Advanced Usage](#features--advanced-usage) for complete details.
 
 ## How it works & Motivation
 
+At its core, FFL separates the delivery interface (HTTP links and signaling) from the transport used to move the data. The same link works across human, application, and agent workflows.
+
 In short, `ffl` starts a small HTTP server on your machine, which also acts as a WebRTC signaling server.  
 Then it exposes that local server through a tunnel so that the outside world can reach it, or directly on your LAN with `default:lan`. Native ffl receivers can negotiate TCP/QUIC; browser receivers use WebRTC, with HTTP(S) fallback when needed.
 
@@ -866,7 +911,7 @@ The APE foundation is being opened through [python-ape](https://github.com/bear0
 
 ## Open Source & Contributing
 
-This repository provides the **open-source FastFileLink CLI**, licensed under the **Apache License 2.0**.
+This repository provides the **open-source FastFileLink core and CLI**, licensed under the **Apache License 2.0**. The CLI is one way to use the delivery engine; the language bindings and MCP integration provide other entry points.
 
 The following components are **not open source** (at least for now):
 
