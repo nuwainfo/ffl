@@ -27,7 +27,7 @@ Send a photo album to a friend, a build to a teammate, or a model checkpoint bet
 > 📊 **How does it compare to other tools?** See our [Comparison Guide](https://github.com/nuwainfo/ffl/wiki/Comparison-with-Other-File-Transfer-Tools)
 
 👉 **Official site:** <https://fastfilelink.com>  
-🛠️ **CLI website:** [Source, local preview, and GitHub Pages deployment](docs/site/README.md) — English, 简体中文, 繁體中文.
+🛠️ **CLI website:** <https://cli.fastfilelink.com>
 
 This simple demo shows how I sent `ffl.com` from **Windows (x64)** to **Android (arm64)** and **used it directly** to transfer photos back.
 
