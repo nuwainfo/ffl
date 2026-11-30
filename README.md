@@ -11,28 +11,28 @@
 
 **FastFileLink (FFL)** is a portable data delivery layer that turns files, folders, and streams into links. Share data directly from where it lives — a personal device, an application, a container, or an AI agent's workspace — without having to upload it to cloud storage first.
 
-**One transfer engine, three ways to use it.** Built around standard HTTPS links, FFL combines native TCP/QUIC P2P, browser WebRTC, and HTTP(S) fallback. The recipient can be a person opening a browser, an application consuming a stream, or an agent retrieving an artifact. Direct sharing requires no account.
+**One transfer engine, three ways to use it.** Built around standard HTTPS links, FFL combines direct peer-to-peer (P2P) transfers and HTTP(S) delivery. The recipient can be a person opening a browser, an application consuming a stream, or an agent retrieving an artifact. Direct sharing requires no account.
 
 | For | What you can do | Get started |
 | --- | --- | --- |
 | **Humans** | Send photos, folders, and large files with a link anyone can open in a browser. | [Quickstart](#quickstart) · [Android app](https://play.google.com/store/apps/details?id=com.fastfilelink.wrapper) |
 | **Applications** | Embed delivery in your software, stream generated data, distribute builds, and track transfer events. | [Python](https://github.com/nuwainfo/ffl-python) · [JavaScript (Node.js)](https://github.com/nuwainfo/ffl-js) · [Java](https://github.com/nuwainfo/ffl-java) · [Embedded Mode](#5--for-developers-embedded-mode) |
-| **AI Agents** | Deliver reports to people, exchange datasets and checkpoints between agents, and hand off artifacts using links instead of putting large payloads into model context. | [ffl-mcp](https://github.com/nuwainfo/ffl-mcp) · [Automation Tips](#3--automation-tips) |
+| **AI Agents** | Deliver reports to people and exchange datasets, checkpoints, and other artifacts between agents using links. | [ffl-mcp](https://github.com/nuwainfo/ffl-mcp) · [Automation Tips](#3--automation-tips) |
 
 ![FastFileLink architecture: three entry points, one shared transfer engine, and three transport paths to recipients](docs/architecture.svg)
 
 ### What makes FFL a data delivery layer?
 
-The link is the interface; P2P is an optimization, not a requirement imposed on the recipient. FFL uses an ordinary HTTP-based delivery interface with public HTTPS links, upgrades to direct transfer where supported, and falls back to HTTP(S) when direct connectivity fails. That lets the same delivery fit a browser, a script, or an agent workflow without requiring them to run identical software.
+**The link is the interface.** People open it in a browser, applications consume it over HTTP(S), and agents pass it to other tools. FFL selects the best available transfer path: a direct P2P connection when supported, with HTTP(S) relay as a fallback. The same link works across these workflows.
 
 - 📡 **Direct P2P sharing** — Native TCP/QUIC and WebRTC, with automatic relay fallback and resume support when the source supports it.
 - 🧑‍💻 **Zero-install for recipients** — Download via modern browsers, `curl`, or `ffl`; ordinary HTTP clients use the HTTP(S) route.
 - 📁 **Folder & batch transfers** — Stream large files, folders, or `stdin` without creating a ZIP or encrypted copy first.
 - 🔐 **Optional end-to-end encryption** — Add `--e2ee` to protect file contents against passive relay observation and in optional server storage.
-- 🚀 **Programmable delivery & verification** — CLI, JSON output, unified transfer events, language bindings, VFS, and [MCP](https://github.com/nuwainfo/ffl-mcp); verify recipients via pickup codes or public keys.
-- 🏠 **LAN & continuous delivery** — Share locally with `default:lan`, publish new delivery folders with `--watch` / `--follow`, or manage multiple active shares with the daemon.
+- 🚀 **Programmable delivery & verification** — CLI, structured output, language bindings, and [Model Context Protocol (MCP)](https://github.com/nuwainfo/ffl-mcp) tools for AI agents; verify recipients via pickup codes or public keys.
+- 🏠 **LAN & continuous delivery** — Share locally with `default:lan`, publish new delivery folders with `--watch` / `--follow`, or manage multiple active shares through a background service (daemon).
 - 🧰 **Built-in & pluggable tunnels** (Cloudflare, ngrok, self-hosted) — Supports proxies like Tor.
-- 🧱 **Portable and embeddable** — [Actually Portable Executable (APE)](https://justine.lol/ape.html), native builds for Windows, Linux and macOS, and Docker.
+- 🧱 **Portable and embeddable** — a single-file [Actually Portable Executable (APE)](https://justine.lol/ape.html), native builds for Windows, Linux and macOS, and Docker.
 - ☁️ **Optional temporary upload to server** (account required) when both sides can’t be online simultaneously.
 
 > 📊 **How does it compare to other tools?** See our [Comparison Guide](https://github.com/nuwainfo/ffl/wiki/Comparison-with-Other-File-Transfer-Tools).
@@ -145,7 +145,7 @@ pip install -r requirements.txt
 python FFL.py --help
 ```
 
-Native packaging scripts live in `dist/BuildCLI.sh` and `dist/BuildCLI.bat` and are run from `dist/`. They assume the maintainer's `FileShare` directory layout and additional build tooling; they are not a standalone build recipe for an arbitrary checkout. For a ready-to-run open-source APE build, download `fflo.com` from the releases.
+Native packaging scripts (`dist/BuildCLI.sh` and `dist/BuildCLI.bat`) require the maintainer's `FileShare` directory layout and build tooling. For a ready-to-run open-source APE build, download `fflo.com` from the releases.
 
 ### 🔐 Verifying Integrity (Optional)
 
@@ -215,9 +215,9 @@ You’ll get a shareable link like:
 `https://4567.81.fastfilelink.com/abcd1234`
 
 * **Recipient:** Can download via Browser or CLI (e.g., `curl -o file.zip <URL>`).
-* **Method:** Current ffl clients negotiate direct **TCP/TLS (HTTPS) or UDP/QUIC**; browsers use **WebRTC**. Direct TCP uses TLS since v4.2.4. If a direct connection fails during a transfer, compatible clients can automatically resume over HTTP(S) when the source supports replay. Keep the sender running until delivery completes.
+* **Method:** FFL clients negotiate direct **TCP/TLS (HTTPS) or UDP/QUIC**; browsers use **WebRTC**. Compatible clients automatically fall back to HTTP(S) and resume when the source supports replay. Keep the sender running until delivery completes.
 
-> **Note:** `curl` and `wget` use HTTP(S), not ffl's P2P negotiation. Public links normally use a relay; LAN links connect directly. Use `ffl` or the browser download page for `--e2ee` shares so contents can be decrypted.
+> **Note:** `curl` and `wget` use the HTTP(S) path: public links normally use a relay, while LAN links connect directly. Use `ffl` or the browser download page for `--e2ee` shares so contents can be decrypted.
 
 > 💡Tip: Use `curl -JLO` or `wget --content-disposition` to automatically save with the correct filename.
 
@@ -229,8 +229,7 @@ You’ll get a shareable link like:
 ffl https://4567.81.fastfilelink.com/abcd1234
 ```
 
-* Negotiates native **TCP/QUIC P2P** when supported, with WebRTC and HTTP(S) fallback as available.
-* Automatically falls back and resumes over HTTP(S) after direct-transfer failures when the source supports replay. Use `--resume` when restarting an interrupted download; uncached streams have limited replay capability.
+FFL negotiates the transfer automatically. Use `--resume` when restarting an interrupted download; uncached streams have limited replay capability. See [Downloading with ffl](#6--downloading-with-ffl-wget-replacement) for more examples.
 
 ### 🏠 Share on your local network
 
@@ -238,7 +237,7 @@ ffl https://4567.81.fastfilelink.com/abcd1234
 ffl ./models --preferred-tunnel default:lan --e2ee
 ```
 
-This prints a local `http://<LAN-IP>:<port>/<id>` link and bypasses public tunnel routing. Both devices must be able to reach that LAN address; allow the listening port through your firewall. LAN mode is an explicit choice, **not the default**. Its link uses HTTP, so use a trusted network and `--e2ee` for file-content encryption; the page and metadata are not protected by HTTPS.
+This prints a local `http://<LAN-IP>:<port>/<id>` link and bypasses public tunnel routing. Both devices must be able to reach that LAN address; allow the listening port through your firewall. Select LAN mode explicitly for trusted local networks. Its link uses HTTP; enable `--e2ee` for file-content encryption. The page and metadata remain outside HTTPS protection.
 
 Tunnel preferences persist. Restore normal internet sharing with `ffl --preferred-tunnel default`. For same-machine testing, use `default:loopback`.
 
@@ -251,7 +250,7 @@ docker run --rm --network host -v "$(pwd):/data" fastfilelink/ffl myfile
 > **Note:**
 > - The command prints a public HTTPS link. Keep the container running until the recipient downloads.
 > - `--max-downloads 1` will stop after one download.
-> - `--network host` is not strictly required, but adding it can greatly improve the success rate of WebRTC connections. Otherwise, the transfer may fall back to Relay, which is slower.
+> - `--network host` improves the chance of a direct WebRTC connection on platforms that support host networking. FFL can use the relay on other network configurations.
 
 💡 Tip: Using Docker is ideal for environments where you cannot or do not want to execute external binaries. Just remember to mount your volumes.
 
@@ -272,7 +271,7 @@ So ffl also ships **native builds**:
 
 If you just want “runs everywhere with zero setup”, use **APE**.  
 If you care about maximum performance and smaller size on a specific platform, use **native**.
-Don't worry too much about speed. In most cases, APE and native builds run almost equally fast. The main difference is binary size and platform-specific polish.
+The main differences are binary size and platform-specific integration; performance depends on the platform and workload.
 
 <details>
 <summary><b>🧱 APE demo: Windows (x64) → Android (arm64)</b></summary>
@@ -303,7 +302,7 @@ These options work for both **sharing** and **downloading**:
                         - http[s]://user:pass@host:port
   --hook WEBHOOK_URL    Webhook URL or file path (e.g., events.jsonl) to monitor real-time transfer events.
   --log-level LEVEL     Set logging level (DEBUG, INFO, WARNING, ERROR) or path to config file.
-  --log-file FILE       Append diagnostic logs to a file instead of the terminal (v4.2.5+).
+  --log-file FILE       Append diagnostic logs to a file instead of the terminal.
   --enable-reporting    Enable error reporting to FastFileLink server for diagnostics. *Disabled by default.*
   --version             Show version information and enabled addons.
 ```
@@ -483,13 +482,11 @@ With the Brand addon (not included in `fflo.com`), customize the recipient's dow
 
 ### 3. 🤖 Automation Tips
 
-Workflows like this also pair naturally with tools such as [llamafile](https://github.com/mozilla-ai/llamafile).
-
 For local LLMs and agent workflows, the useful distinction is **moving the artifact itself without staging it in cloud storage**. Share datasets, generated reports, or checkpoints over LAN/P2P, pass the link through your existing orchestration, and let the next worker fetch the bytes. Direct sharing has no cloud-storage quota; practical limits are your network, disk, and how long the sender stays available. Add `--e2ee` for file-content privacy across relay fallback.
 
 For an agent-to-human handoff, share the generated report and return its browser link. For agent-to-agent delivery, start `ffl ./artifacts --e2ee --json handoff.json --hook events.jsonl`, pass the JSON `link` to the next worker, and have it run `ffl download <URL> --resume`. Your orchestrator owns link exchange and process lifetime; ffl handles the transfer.
 
-Use [ffl-mcp](https://github.com/nuwainfo/ffl-mcp) to expose transfers as agent tools, or the CLI directly from scripts and CI. Hosts that need deeper control can use [embedded mode and VFS](#5--for-developers-embedded-mode). You can stop foreground sharing with `Ctrl+C`.
+Use [ffl-mcp](https://github.com/nuwainfo/ffl-mcp) to expose transfers as agent tools, or the CLI directly from scripts and CI. Applications can use the [language bindings and embedded interfaces](#5--for-developers-embedded-mode). You can stop foreground sharing with `Ctrl+C`.
 
 **Cloud agents and restricted networks:** When direct connections are unavailable in a managed sandbox, use `--preferred-tunnel default:web --force-relay`. HTTP CONNECT and SOCKS5 proxy support, along with custom CA bundles via `SSL_CERT_FILE`, help FFL operate in enterprise and agent environments. The configured network policy still applies; see [ffl-mcp](https://github.com/nuwainfo/ffl-mcp) for integration details.
 
@@ -511,7 +508,7 @@ LINK=$(jq -r .link ffl.json)
 echo "Download link: $LINK"
 ```
 
-> 💡 **Real-time Event Hooks:** If parsing a static JSON file isn't enough, you can use the `--hook` flag to stream real-time transfer events (progress, connection states, errors) directly to a local JSONL file or a Webhook. 👉 *See [For Developers: Embedded Mode](#5--for-developers-embedded-mode) for details.*
+> 💡 **Real-time events:** Use [`--hook` and unified transfer events](#5--for-developers-embedded-mode) to monitor the transfer lifecycle.
 
 **Best Practice: Predictable URLs**
 
@@ -530,7 +527,7 @@ ffl --alias nightly-build --preferred-tunnel my-fixed-tunnel --port 8080 ./dist/
 
 **Receiver (Client/Deploy Server):**
 ```bash
-# No need to parse logs or emails - the link is fixed!
+# Download from the fixed link
 ffl download https://my-fixed-tunnel.com/nightly-build
 ```
 
@@ -560,11 +557,9 @@ Use `ffl daemon` to start a background service, then run normal share commands. 
 
 ### 4. 🚀 Using Tunnels
 
-`ffl` supports various tunnels for NAT traversal. By default, `ffl` comes with a built-in tunnel called `default`.
+A tunnel makes the sender's local HTTP service reachable through a public link, even behind a router or firewall. FFL includes a built-in tunnel called `default`, which selects a suitable public route automatically.
 
-The built-in tunnel supports both TCP (Bore) and Web Proxy routes. Web Proxy tunnels use WebSocket-based transport and support HTTP CONNECT proxies; dual-stack connection setup uses Happy Eyeballs (v4.2.5+).
-
-The built-in tunnel can also be selected explicitly: `default:tcp` (Bore), `default:web` (web proxy), `default:lan` (local network), or `default:loopback` (this machine only). These select the link's routing, not a mandatory file-transfer protocol; native P2P negotiation is automatic.
+Select a specific route with `default:tcp` (Bore), `default:web` (WebSocket-based web proxy), `default:lan` (local network), or `default:loopback` (this machine only). Web Proxy tunnels support HTTP CONNECT proxies and race IPv4/IPv6 connections for responsive setup. FFL negotiates the file-transfer protocol independently of the link's routing.
 
 - **🌐 Supported Tunnels**
   
@@ -685,13 +680,13 @@ The built-in tunnel can also be selected explicitly: `default:tcp` (Bore), `defa
   👉 **Check out the guide:** [How to self-host a sish tunnel for ffl](https://github.com/nuwainfo/ffl/wiki/Self%E2%80%90host-a-sish-tunnel)
 
 
-**Custom ICE servers:** Configure `~/.fastfilelink/ice.json` to select your own STUN/TURN services. The `ice_servers` array contains objects with `urls` and optional TURN `username` and `credential` fields. WebRTC supports STUN/TURN; native P2P uses the STUN entries. Without a usable configuration, FFL uses its built-in defaults.
+**Custom ICE servers:** ICE (Interactive Connectivity Establishment) helps peers find a working connection. STUN discovers public-facing network addresses, and TURN provides a relay when needed. To use your own services, configure `~/.fastfilelink/ice.json` with an `ice_servers` array of objects containing `urls` and optional TURN `username` and `credential` fields. WebRTC supports STUN/TURN; native P2P uses the STUN entries. FFL uses built-in defaults for missing or unusable configuration.
 
 ### 5. 🔌 For Developers: Embedded Mode
 
-`ffl` is the executable form of the FFL delivery engine, not just a standalone CLI. Embed that same engine in your application using language bindings or the lower-level Embedded Mode interfaces. The application controls its own data sources, user experience, and transfer lifecycle while FFL handles delivery.
+Embed the FFL delivery engine in your application through its language bindings or Embedded Mode interfaces. Your application controls data sources, user experience, and transfer lifecycle while FFL handles delivery.
 
-* **Virtual File System (`--vfs` / `vfs://`)**: `--vfs` exposes a local source through a VFS server. Embedded hosts can also implement the VFS protocol for sources such as Android's `content://` providers and pass a `vfs://` URI to ffl for sharing.
+* **Virtual File System (VFS, `--vfs` / `vfs://`)**: A VFS lets the host application provide files through a common interface. `--vfs` exposes a local source through a VFS server; embedded hosts can implement the protocol for sources such as Android's `content://` providers and pass a `vfs://` URI to FFL for sharing.
 * **Event Hooks (`--hook`)**: Monitor transfer progress, connection status, and errors in real-time. While the standard usage takes a **Webhook URL** to POST events, you can also provide a **local file path** to stream events as JSON Lines (JSONL)—perfect if you want to parse logs directly without setting up a dedicated server.
 
 ```bash
@@ -699,7 +694,7 @@ The built-in tunnel can also be selected explicitly: `default:tcp` (Bore), `defa
 ffl ./artifacts --hook events.jsonl
 ```
 
-**Unified transfer events (v4.2.3+):** Instead of implementing separate lifecycle handlers for HTTP, WebRTC, TCP and QUIC, integrations can subscribe to the common event names:
+**Unified transfer events:** Integrations can subscribe to the same lifecycle events across HTTP, WebRTC, TCP and QUIC:
 
 | Event | Meaning |
 | --- | --- |
@@ -720,7 +715,7 @@ Transport-specific events remain available for diagnostics and advanced integrat
 | [ffl-java](https://github.com/nuwainfo/ffl-java) | Java |
 | [ffl-mcp](https://github.com/nuwainfo/ffl-mcp) | MCP-compatible AI agents |
 
-The language bindings are built on [APEBind](https://github.com/nuwainfo/apebind) and reuse the bundled FFL executable. A browser-hosted sender using [unkernel](https://github.com/pithings/unkernel) and browser-native WebRTC has also been prototyped; browser support in ffl-js is a development direction, not a released SDK API.
+The language bindings reuse the bundled FFL executable. [APEBind](https://github.com/nuwainfo/apebind) generates their low-level command bindings from a CLI specification.
 
 **Real-world Validation:**
 This architecture powers both our [Official Android App](https://play.google.com/store/apps/details?id=com.fastfilelink.wrapper) and our [MCP Server (ffl-mcp)](https://github.com/nuwainfo/ffl-mcp).
@@ -832,27 +827,20 @@ ffl logout    # Logout and clear credentials
 
 ### 🔒 Zero Telemetry by Default
 
-The CLI disables diagnostic reporting by default. This does not mean normal internet sharing makes no external connections: tunnel setup, signaling, and NAT discovery can contact network services. Use `default:lan` for direct local-network sharing.
-
-While Sentry (error tracking) is included in the binary, **error reporting is strictly disabled by default for the CLI**. No crash logs or diagnostic data are sent to us unless you explicitly run with `--enable-reporting` to help debug a specific issue.
+The CLI keeps diagnostic reporting disabled by default. Enable Sentry error reporting explicitly with `--enable-reporting` when troubleshooting. Internet sharing contacts network services for tunnel setup, signaling (connection negotiation), and network address discovery. Use [`default:lan`](#-share-on-your-local-network) for direct local-network sharing.
 
 > If you prefer a clean binary, please refer to [Open Source & Contributing](#open-source--contributing).
 
 ### 🌐 Decentralized by Design
 
-By default, `ffl` uses built-in public tunnel infrastructure to expose its link and signaling endpoints. **But you're not locked in.**
+By default, `ffl` uses built-in public tunnel infrastructure to expose its link and signaling endpoints.
 
 You can choose a third-party tunnel provider (Cloudflare, ngrok, bore, etc.) or your own tunnel. Direct P2P payloads travel between peers; fallback traffic passes through the selected relay. Discovery may also contact configured STUN/TURN servers. Cloud storage is only used when you explicitly choose `--upload`.
 
 > Your overall privacy will then depend on the tunnel provider, your network/ISP, and your local system configuration.
 
 ### 🏠 Self-Hosted Infrastructure
-If you require maximum privacy or need to comply with strict corporate policies, `ffl` supports using your own infrastructure:
-
-* Self-Hosted Tunnel: Run your own relay server using **sish** to control the relay route. Review STUN/TURN configuration too if you need to control all discovery infrastructure.
-* Private Relay: Control your own domain, TLS certificates, and access logs.
-
-👉 **Step-by-step guide:** [Self-host a sish tunnel for ffl](https://github.com/nuwainfo/ffl/wiki/Self%E2%80%90host-a-sish-tunnel)
+For privacy and corporate compliance, use your own relay and discovery infrastructure. See [Using Tunnels](#4--using-tunnels) for self-hosting and custom ICE configuration.
 
 ### 🛡️ Additional Security Controls
 
@@ -915,9 +903,9 @@ Traditional cloud drives like Google Drive aren't ideal here, since they require
 A big driver behind the Cosmopolitan Libc / APE work was very simple:  
 I wanted a way to send my phone photos to my family easily, on almost any device 😅
 
-The default WebRTC engine uses [ffl-datachannel](https://github.com/nuwainfo/ffl-datachannel), built on libdatachannel, libjuice, and usrsctp with GnuTLS for hardware-accelerated encryption where supported. It replaces the earlier aiortc implementation as the default. Native TCP/TLS and QUIC transport is provided by [ffl-p2p](https://github.com/nuwainfo/ffl-p2p). TCP and UDP negotiation paths recover independently, and the delivery engine can fall back to HTTP(S) rather than requiring a direct connection.
+The default WebRTC engine uses [ffl-datachannel](https://github.com/nuwainfo/ffl-datachannel), built on libdatachannel, libjuice, and usrsctp with GnuTLS for hardware-accelerated encryption where supported. [ffl-p2p](https://github.com/nuwainfo/ffl-p2p) provides native TCP/TLS and QUIC transport, with independent TCP and UDP negotiation paths.
 
-The APE foundation is being opened through [python-ape](https://github.com/bear0330/python-ape) and [pythoncosmofy](https://github.com/bear0330/pythoncosmofy). The APE build uses embedded OpenSSL 3.6 (introduced in v4.2.2), and recent releases include Android and ARM64 compatibility fixes. See the [release notes](https://github.com/nuwainfo/ffl/releases) for platform and build changes; the APE packaging process is not fully contained in this repository.
+The APE foundation uses [python-ape](https://github.com/bear0330/python-ape) and [pythoncosmofy](https://github.com/bear0330/pythoncosmofy). See the [release assets and notes](https://github.com/nuwainfo/ffl/releases) for supported platforms and build details.
 
 ---
 
