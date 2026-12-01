@@ -35,7 +35,7 @@
 - 🧱 **Portable and embeddable** — a single-file [Actually Portable Executable (APE)](https://justine.lol/ape.html), native builds for Windows, Linux and macOS, and Docker.
 - ☁️ **Optional temporary upload to server** (account required) when both sides can’t be online simultaneously.
 
-> 📊 **How does it compare to other tools?** See our [Comparison Guide](https://github.com/nuwainfo/ffl/wiki/Comparison-with-Other-File-Transfer-Tools).
+> 📊 **How does it compare to other tools?** See our [Comparison Guide](docs/wiki/Comparison-with-Other-File-Transfer-Tools.md).
 
 👉 **Official site:** <https://fastfilelink.com>  
 🛠️ **CLI website:** <https://cli.fastfilelink.com>
@@ -493,7 +493,7 @@ echo "<checksum_from_api>  myfile.zip" | b2sum -c -
 ```
 
 **4. White-label Delivery Experience**
-With the Brand addon (not included in `fflo.com`), customize the recipient's download page with your company logo and branding. 📖 **Learn more:** [White-label Configuration](https://github.com/nuwainfo/ffl/wiki/White-label-Configuration)
+With the Brand addon (not included in `fflo.com`), customize the recipient's download page with your company logo and branding. 📖 **Learn more:** [White-label Configuration](docs/wiki/White-label-Configuration.md)
 
 
 ### 3. 🤖 Automation Tips
@@ -626,7 +626,7 @@ Select a specific route with `default:tcp` (Bore), `default:web` (WebSocket-base
   * **Custom Branding:** Use your own domain (e.g., `https://share.yourcompany.com`).
   * **Enhanced Security:** Control your own TLS certificates and access policies.
 
-  👉 **Check out the guide:** [How to self-host a sish tunnel for ffl](https://github.com/nuwainfo/ffl/wiki/Self%E2%80%90host-a-sish-tunnel)
+  👉 **Check out the guide:** [How to self-host a sish tunnel for ffl](docs/wiki/Self%E2%80%90host-a-sish-tunnel.md)
 
 
 ### 5. 🔌 For Developers: Embedded Mode
@@ -659,8 +659,9 @@ This architecture powers both our [Official Android App](https://play.google.com
 Both implementations bundle the **APE version (`ffl.com`)** as their core engine and utilize `--hook` to precisely track sharing and download progress, ensuring a seamless and responsive user experience even in complex mobile or AI-driven environments.
 
 > 📖 **Developer Resources:**
-> * [Embedded Mode & Event Hooks](https://github.com/nuwainfo/ffl/wiki/Embedded-Mode-&-Event-Hooks)
-> * [VFS Implementation Guide](https://github.com/nuwainfo/ffl/wiki/VFS-Implementation-Guide)
+> * [Embedded Mode & Event Hooks](docs/wiki/Embedded-Mode-%26-Event-Hooks.md)
+> * [VFS Implementation Guide](docs/wiki/VFS-Implementation-Guide.md)
+> * [DownloadManager Architecture](docs/wiki/DownloadManager-Architecture.md)
 
 
 ### 6. 📥 Downloading with ffl (wget replacement)
