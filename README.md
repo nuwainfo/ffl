@@ -55,6 +55,7 @@ https://github.com/user-attachments/assets/fe0d6bc6-3116-4633-9c42-41566fe5fd30
 - [Quickstart](#quickstart)
 - [Why APE and Native?](#why-both-ape-and-native-executables-exist)
 - [CLI Reference](#cli-reference-short-version)
+- [Language Bindings](#language-bindings)
 - [Features & Advanced Usage](#features--advanced-usage)
   - [1. E2EE & Authentication](#1--end-to-end-encryption--authentication)
   - [2. The "Digital Courier"](#2--the-digital-courier-secure-delivery-suite)
@@ -63,6 +64,7 @@ https://github.com/user-attachments/assets/fe0d6bc6-3116-4633-9c42-41566fe5fd30
   - [5. For Developers: Embedded Mode](#5--for-developers-embedded-mode)
   - [6. Downloading with ffl](#6--downloading-with-ffl-wget-replacement)
   - [7. Server Upload](#7-%EF%B8%8F-upload-and-share-via-server-account-required)
+  - [8. Additional Configuration](#8-additional-configuration)
 - [Privacy & Security](#privacy--security)
 - [How it Works & Motivation](#how-it-works--motivation)
 - [Open Source & Contributing](#open-source--contributing)
@@ -258,7 +260,7 @@ For the complete command usage, please see https://hub.docker.com/r/fastfilelink
 
 The **APE** ([Actually Portable Executable](https://justine.lol/ape.html)) build is cross-platform and runs on many OSes by emulating a POSIX environment (via [Cosmopolitan Libc](https://justine.lol/cosmopolitan/)).
 
-<details>
+<details open>
 <summary><b>🧱 APE demo: Windows (x64) → Android (arm64)</b></summary>
 <br>
 
@@ -355,6 +357,22 @@ Options:
   --recipient-auth MODE   Recipient verification mode ('pickup', 'pubkey', or 'pubkey+pickup').
   --stdout                Write downloaded content to stdout instead of a file (useful for piping: | tar -xf -).
 ```
+
+## Language Bindings
+
+Embed the same FFL engine in your application:
+
+| Binding | Runtime |
+| --- | --- |
+| [ffl-python](https://github.com/nuwainfo/ffl-python) | Python |
+| [ffl-js](https://github.com/nuwainfo/ffl-js) | JavaScript / Node.js / [Browser](https://github.com/nuwainfo/ffl-js#browser) |
+| [ffl-java](https://github.com/nuwainfo/ffl-java) | Java |
+
+The bindings reuse the bundled FFL executable. [APEBind](https://github.com/nuwainfo/apebind) generates command bindings from a CLI specification, making it easy to add bindings for other languages.
+
+[ffl-js/browser](https://github.com/nuwainfo/ffl-js#browser) lets a web application embed FFL directly in a supported browser, sharing files and streams available to the page. See the SDK's browser requirements and integration examples.
+
+For AI agent integration, see [ffl-mcp](https://github.com/nuwainfo/ffl-mcp) and the [FFL Agent Skill](skills/ffl).
 
 ## Features & Advanced Usage
 
@@ -480,31 +498,7 @@ With the Brand addon (not included in `fflo.com`), customize the recipient's dow
 
 ### 3. 🤖 Automation Tips
 
-FFL automates delivery by turning a data source into a link and managing the transfer. Direct sharing has no cloud-storage quota; practical limits are the network, disk, and sender availability.
-
-#### For Humans
-
-Automate repetitive transfers such as sending backups, photo collections, or large files between your own devices. Set download limits and timeouts to manage unattended shares, and use background sharing or continuous artifact delivery (see below) for recurring deliveries.
-
-#### For Applications
-
-Use FFL in scripts, CI pipelines, or your own software to deliver build artifacts, database exports, and generated reports. Use the CLI for shell pipelines and [language bindings and embedded interfaces](#5--for-developers-embedded-mode) for programmatic session control and transfer events. The common automation patterns below cover JSON output, predictable URLs, and continuous publishing.
-
-#### For AI Agents
-
-Use [ffl-mcp](https://github.com/nuwainfo/ffl-mcp) to give agents file-sharing and downloading tools. An agent can return a browser link to a human, or pass a link to another agent to deliver datasets, logs, reports, and model checkpoints directly from the source.
-
-For CLI-based agent-to-agent delivery:
-
-```bash
-ffl ./artifacts --e2ee --json handoff.json --hook events.jsonl
-```
-
-Pass the JSON `link` to the receiving agent, which runs `ffl download <URL> --resume`. The orchestrator manages link exchange and keeps the sender running until delivery completes. See [E2EE & Authentication](#1--end-to-end-encryption--authentication) for file-content protection.
-
-**Cloud agents and restricted networks:** When direct connections are unavailable in a managed sandbox, use `--preferred-tunnel default:web --force-relay`. HTTP CONNECT and SOCKS5 proxy support, along with custom CA bundles via `SSL_CERT_FILE`, help FFL operate in enterprise and agent environments. The configured network policy still applies; see [ffl-mcp](https://github.com/nuwainfo/ffl-mcp) for integration details.
-
-#### Common automation patterns
+#### General tips
 
 **Lifecycle Control & JSON Output**
 
@@ -525,6 +519,16 @@ echo "Download link: $LINK"
 ```
 
 > 💡 **Real-time events:** Use [`--hook` and unified transfer events](#5--for-developers-embedded-mode) to monitor the transfer lifecycle.
+
+#### For Humans
+
+**Background sharing**
+
+Use `ffl daemon` to start a background service, then run normal share commands. `ffl shares list` lists managed shares, `ffl shares stop <ID>` stops one, and `ffl daemon --stop` stops the service and its shares. With the Database addon enabled, `ffl shares history` shows past sharing activity. The daemon can manage concurrent shares over a shared tunnel, making it useful as a long-running delivery service. In builds with the GUI addon, the desktop dashboard also supports multiple shares and downloading FFL links.
+
+#### For Applications
+
+Use the [language bindings](#language-bindings) to integrate FFL into your application, or the CLI for scripts and CI (continuous integration) pipelines.
 
 **Best Practice: Predictable URLs**
 
@@ -566,9 +570,22 @@ ffl download <COLLECTION_URL> --follow --output ./incoming --resume
 
 Only **new direct child folders** are published, once unchanged for the settle period (5 seconds by default). Existing folders are ignored at startup. Each delivery is a separate immutable share: do not modify it after publication. This is append-only delivery, not bidirectional sync or a mirror of edits/deletions. Keep the sender running; `--watch` does not support `--upload`. The receiver tracks completed deliveries in `.ffl-state` in the output directory; `--follow` cannot be combined with `--stdout`.
 
-**Background sharing**
+#### For AI Agents
 
-Use `ffl daemon` to start a background service, then run normal share commands. `ffl shares list` lists managed shares, `ffl shares stop <ID>` stops one, and `ffl daemon --stop` stops the service and its shares. With the Database addon enabled, `ffl shares history` shows past sharing activity. The daemon can manage concurrent shares over a shared tunnel, making it useful as a long-running delivery service. In builds with the GUI addon, the desktop dashboard also supports multiple shares and downloading FFL links.
+- Install [ffl-mcp](https://github.com/nuwainfo/ffl-mcp) to expose sharing, downloading, and session management as agent tools.
+- Install the [FFL Agent Skill](skills/ffl) in a skill-compatible agent to provide instructions for choosing the available tools, setting up FFL, and automating delivery workflows.
+
+**Agent-to-human and agent-to-agent delivery**
+
+Share a report and return its browser link to a human, or pass a link to another agent to deliver datasets, logs, and model checkpoints.
+
+```bash
+ffl ./artifacts --e2ee --json handoff.json --hook events.jsonl
+```
+
+Pass the JSON `link` to the receiving agent, which runs `ffl download <URL> --resume`. Keep the sender running until delivery completes.
+
+**Cloud agents and restricted networks:** When direct connections are unavailable in a managed sandbox, use `--preferred-tunnel default:web --force-relay`. HTTP CONNECT and SOCKS5 proxy support, along with custom CA bundles via `SSL_CERT_FILE`, help FFL operate in enterprise and agent environments. The configured network policy still applies; see [ffl-mcp](https://github.com/nuwainfo/ffl-mcp) for integration details.
 
 
 ### 4. 🚀 Using Tunnels
@@ -594,92 +611,8 @@ Select a specific route with `default:tcp` (Bore), `default:web` (WebSocket-base
   ```
   After setting it, you won’t need to modify the configuration file or add --preferred-tunnel in future commands — it will be remembered until you change it again.
 
-- **➕ Adding or Modifying Tunnels**
+- **➕ Adding or Modifying Tunnels** — Configure additional providers, fallback order, and fixed URLs in `~/.fastfilelink/tunnels.json`. See [Tunnel configuration](docs/configuration/tunnels.md) for the complete example and setup.
 
-  If you want to add a new tunnel or modify an existing one, edit the configuration file located in your home directory:
-  ```
-  ~/.fastfilelink/tunnels.json
-  ```
-  A full example configuration file:
-  <details>
-  <summary>Click to view example <code>tunnels.json</code></summary>
-    
-  ```json
-  {
-    "tunnels": {
-        "cloudflare": {
-            "name": "Cloudflare Tunnel",
-            "binary": "cloudflared",
-            "args": ["tunnel", "--url", "http://127.0.0.1:{port}"],
-            "url_pattern": "https://[^\\s]+\\.trycloudflare\\.com",
-            "timeout": 30,
-            "enabled": true
-        },
-        "cloudflare-fixed": {
-            "name": "Cloudflare Fixed Domain",
-            "url": "https://my-tunnel.example.com",
-            "enabled": false,
-            "_comment": "Example of fixed URL tunnel, just specify the URL. Enable and set your own domain."
-        },
-        "ngrok": {
-            "name": "ngrok",
-            "binary": "ngrok",
-            "args": ["http", "{port}", "--log", "stdout"],
-            "url_pattern": "https://[^\\s]+\\.ngrok[^\\s]*",
-            "timeout": 30,
-            "enabled": true
-        },
-        "localtunnel": {
-            "name": "LocalTunnel",
-            "binary": "lt",
-            "args": ["--port", "{port}"],
-            "url_pattern": "https://[^\\s]+\\.loca\\.lt",
-            "timeout": 30,
-            "enabled": true
-        },
-        "loophole": {
-            "name": "loophole",
-            "binary": "loophole",
-            "args": ["http", "{port}"],
-            "url_pattern": "https://[^\\s]+\\.loophole\\.site",
-            "timeout": 30,
-            "enabled": true
-        },
-        "devtunnel": {
-            "name": "Dev Tunnel",
-            "binary": "devtunnel",
-            "args": ["host", "-p", "{port}"],
-            "url_pattern": "https://[^\\s]+\\.asse\\.devtunnels\\.ms",
-            "timeout": 30,
-            "enabled": true
-        },
-        "bore": {
-            "name": "bore",
-            "binary": "bore",
-            "args": ["local", "{port}", "--to", "bore.pub"],
-            "url_pattern": "bore\\.pub:\\d+",
-            "timeout": 30,
-            "enabled": true
-        }
-    },
-    "settings": {
-        "preferred_tunnel": "cloudflare",
-        "fallback_order": ["cloudflare", "ngrok", "localtunnel", "loophole", "devtunnel", "bore", "default"]
-    }
-  }
-  ```
-  </details>
-
-  About Fixed Tunnels:
-  
-  A fixed tunnel always uses the same URL instead of generating a new one each time.
-  If you own a custom domain or a permanent Cloudflare tunnel address, you can add it to the config (as in cloudflare-fixed above), set
-  ```
-  "enabled": true,
-  ```
-  and replace the URL with your own. Once enabled, ffl will always use that fixed address.
-  Note: When using a fixed tunnel, you must also specify the listening port, for example: `ffl myfile.bin --port 8080`
-  
   **⚠️ Performance Note**
 
   `ffl`'s default tunnel is maintained to be as fast, stable, and unrestricted as possible. However, during heavy usage by multiple users, you may still experience lag or slowdowns.
@@ -696,11 +629,9 @@ Select a specific route with `default:tcp` (Bore), `default:web` (WebSocket-base
   👉 **Check out the guide:** [How to self-host a sish tunnel for ffl](https://github.com/nuwainfo/ffl/wiki/Self%E2%80%90host-a-sish-tunnel)
 
 
-**Custom ICE servers:** ICE (Interactive Connectivity Establishment) helps peers find a working connection. STUN discovers public-facing network addresses, and TURN provides a relay when needed. To use your own services, configure `~/.fastfilelink/ice.json` with an `ice_servers` array of objects containing `urls` and optional TURN `username` and `credential` fields. WebRTC supports STUN/TURN; native P2P uses the STUN entries. FFL uses built-in defaults for missing or unusable configuration.
-
 ### 5. 🔌 For Developers: Embedded Mode
 
-Embed the FFL delivery engine in your application through its language bindings or Embedded Mode interfaces. Your application controls data sources, user experience, and transfer lifecycle while FFL handles delivery.
+Embed the FFL delivery engine in your application through its [language bindings](#language-bindings) or Embedded Mode interfaces. Your application controls data sources, user experience, and transfer lifecycle while FFL handles delivery.
 
 * **Virtual File System (VFS, `--vfs` / `vfs://`)**: A VFS lets the host application provide files through a common interface. `--vfs` exposes a local source through a VFS server; embedded hosts can implement the protocol for sources such as Android's `content://` providers and pass a `vfs://` URI to FFL for sharing.
 * **Event Hooks (`--hook`)**: Monitor transfer progress, connection status, and errors in real-time. While the standard usage takes a **Webhook URL** to POST events, you can also provide a **local file path** to stream events as JSON Lines (JSONL)—perfect if you want to parse logs directly without setting up a dedicated server.
@@ -722,17 +653,6 @@ ffl ./artifacts --hook events.jsonl
 
 Transport-specific events remain available for diagnostics and advanced integrations.
 
-**Language bindings & integrations:**
-
-| Integration | Runtime |
-| --- | --- |
-| [ffl-python](https://github.com/nuwainfo/ffl-python) | Python |
-| [ffl-js](https://github.com/nuwainfo/ffl-js) | JavaScript / Node.js |
-| [ffl-java](https://github.com/nuwainfo/ffl-java) | Java |
-| [ffl-mcp](https://github.com/nuwainfo/ffl-mcp) | MCP-compatible AI agents |
-
-The language bindings reuse the bundled FFL executable. [APEBind](https://github.com/nuwainfo/apebind) generates their low-level command bindings from a CLI specification.
-
 **Real-world Validation:**
 This architecture powers both our [Official Android App](https://play.google.com/store/apps/details?id=com.fastfilelink.wrapper) and our [MCP Server (ffl-mcp)](https://github.com/nuwainfo/ffl-mcp).
 
@@ -742,8 +662,6 @@ Both implementations bundle the **APE version (`ffl.com`)** as their core engine
 > * [Embedded Mode & Event Hooks](https://github.com/nuwainfo/ffl/wiki/Embedded-Mode-&-Event-Hooks)
 > * [VFS Implementation Guide](https://github.com/nuwainfo/ffl/wiki/VFS-Implementation-Guide)
 
-
-**Extending the engine:** External Python addons can extend FFL through its addon and event system, including reader creation hooks. Configure `extra_addons` and optional `addon_folders` in `~/.fastfilelink/addons.json`; the adjacent `addons/` directory is also searched. External addons must be explicitly enabled by name. Only load code you trust, and use dependencies compatible with your build.
 
 ### 6. 📥 Downloading with ffl (wget replacement)
 
@@ -837,6 +755,12 @@ ffl logout    # Logout and clear credentials
 ```
 
 
+### 8. Additional Configuration
+
+- [ICE servers (STUN/TURN)](docs/configuration/ice.md) — Configure network discovery and WebRTC relay services.
+- [External addons](docs/configuration/addons.md) — Extend the engine with Python addons and reader hooks.
+- [Tunnel configuration](docs/configuration/tunnels.md) — Customize providers, routing preferences, and fixed URLs.
+
 ## Privacy & Security
 
 **We believe privacy should be the default, not an option you have to dig for.**
@@ -856,7 +780,7 @@ You can choose a third-party tunnel provider (Cloudflare, ngrok, bore, etc.) or 
 > Your overall privacy will then depend on the tunnel provider, your network/ISP, and your local system configuration.
 
 ### 🏠 Self-Hosted Infrastructure
-For privacy and corporate compliance, use your own relay and discovery infrastructure. See [Using Tunnels](#4--using-tunnels) for self-hosting and custom ICE configuration.
+For privacy and corporate compliance, use your own relay and discovery infrastructure. See [Using Tunnels](#4--using-tunnels) for self-hosting and [ICE configuration](docs/configuration/ice.md) for discovery services.
 
 ### 🛡️ Additional Security Controls
 
