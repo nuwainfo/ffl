@@ -17,7 +17,7 @@
 | --- | --- | --- |
 | **Humans** | Send photos, folders, and large files with a link anyone can open in a browser. | [Quickstart](#quickstart) · [GUI](https://fastfilelink.com) · [Android app](https://play.google.com/store/apps/details?id=com.fastfilelink.wrapper) |
 | **Applications** | Embed delivery in your software, stream generated data, distribute builds, and track transfer events. | [Python](https://github.com/nuwainfo/ffl-python) · [JavaScript (Node.js)](https://github.com/nuwainfo/ffl-js) · [Java](https://github.com/nuwainfo/ffl-java) · [Embedded Mode](#5--for-developers-embedded-mode) |
-| **AI Agents** | Deliver reports to people and exchange datasets, checkpoints, and other artifacts between agents using links. | [ffl-mcp](https://github.com/nuwainfo/ffl-mcp) · [Automation Tips](#3--automation-tips) |
+| **AI Agents** | Deliver reports to people and exchange datasets, checkpoints, and other artifacts between agents using links. | [ffl-mcp](https://github.com/nuwainfo/ffl-mcp) · [Skill](skills/ffl) · [Automation Tips](#3--automation-tips) |
 
 ![FastFileLink architecture: three entry points, one shared transfer engine, and three transport paths to recipients](docs/architecture.svg)
 
@@ -372,7 +372,7 @@ The bindings reuse the bundled FFL executable. [APEBind](https://github.com/nuwa
 
 [ffl-js/browser](https://github.com/nuwainfo/ffl-js#browser) lets a web application embed FFL directly in a supported browser, sharing files and streams available to the page. See the SDK's browser requirements and integration examples.
 
-For AI agent integration, see [ffl-mcp](https://github.com/nuwainfo/ffl-mcp) and the [FFL Agent Skill](skills/ffl).
+For AI agent integration, see [ffl-mcp](https://github.com/nuwainfo/ffl-mcp) and the [Skill](skills/ffl).
 
 ## Features & Advanced Usage
 
@@ -498,7 +498,9 @@ With the Brand addon (not included in `fflo.com`), customize the recipient's dow
 
 ### 3. 🤖 Automation Tips
 
-#### General tips
+These tips are grouped by common use cases; you can apply them to any automation workflow.
+
+#### For Humans
 
 **Lifecycle Control & JSON Output**
 
@@ -519,8 +521,6 @@ echo "Download link: $LINK"
 ```
 
 > 💡 **Real-time events:** Use [`--hook` and unified transfer events](#5--for-developers-embedded-mode) to monitor the transfer lifecycle.
-
-#### For Humans
 
 **Background sharing**
 
@@ -573,7 +573,7 @@ Only **new direct child folders** are published, once unchanged for the settle p
 #### For AI Agents
 
 - Install [ffl-mcp](https://github.com/nuwainfo/ffl-mcp) to expose sharing, downloading, and session management as agent tools.
-- Install the [FFL Agent Skill](skills/ffl) in a skill-compatible agent to provide instructions for choosing the available tools, setting up FFL, and automating delivery workflows.
+- Install the [Skill](skills/ffl) in a skill-compatible agent to provide instructions for choosing the available tools, setting up FFL, and automating delivery workflows.
 
 **Agent-to-human and agent-to-agent delivery**
 
