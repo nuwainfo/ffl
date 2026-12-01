@@ -15,7 +15,7 @@
 
 | For | What you can do | Get started |
 | --- | --- | --- |
-| **Humans** | Send photos, folders, and large files with a link anyone can open in a browser. | [Quickstart](#quickstart) · [Android app](https://play.google.com/store/apps/details?id=com.fastfilelink.wrapper) |
+| **Humans** | Send photos, folders, and large files with a link anyone can open in a browser. | [Quickstart](#quickstart) · [GUI](https://fastfilelink.com) · [Android app](https://play.google.com/store/apps/details?id=com.fastfilelink.wrapper) |
 | **Applications** | Embed delivery in your software, stream generated data, distribute builds, and track transfer events. | [Python](https://github.com/nuwainfo/ffl-python) · [JavaScript (Node.js)](https://github.com/nuwainfo/ffl-js) · [Java](https://github.com/nuwainfo/ffl-java) · [Embedded Mode](#5--for-developers-embedded-mode) |
 | **AI Agents** | Deliver reports to people and exchange datasets, checkpoints, and other artifacts between agents using links. | [ffl-mcp](https://github.com/nuwainfo/ffl-mcp) · [Automation Tips](#3--automation-tips) |
 
@@ -40,16 +40,12 @@
 👉 **Official site:** <https://fastfilelink.com>  
 🛠️ **CLI website:** <https://cli.fastfilelink.com>
 
-<details>
-<summary><b>🌐 See a zero-install browser download (Click to expand)</b></summary>
-<br>
+**🌐 See a zero-install browser download**
 
 The recipient doesn't need to install anything!  
 Verify the P2P connection and download speed in a modern browser:
 
 https://github.com/user-attachments/assets/fe0d6bc6-3116-4633-9c42-41566fe5fd30
-
-</details>
 
 ---
 
@@ -260,7 +256,19 @@ For the complete command usage, please see https://hub.docker.com/r/fastfilelink
 
 ## Why Both APE and Native Executables Exist
 
-The **APE** ([Actually Portable Executable](https://justine.lol/ape.html)) build is cross-platform and runs on many OSes by emulating a POSIX environment (via [Cosmopolitan Libc](https://justine.lol/cosmopolitan/)). This is powerful but makes platform-specific optimizations harder.
+The **APE** ([Actually Portable Executable](https://justine.lol/ape.html)) build is cross-platform and runs on many OSes by emulating a POSIX environment (via [Cosmopolitan Libc](https://justine.lol/cosmopolitan/)).
+
+<details>
+<summary><b>🧱 APE demo: Windows (x64) → Android (arm64)</b></summary>
+<br>
+
+This simple demo shows how I sent `ffl.com` from **Windows (x64)** to **Android (arm64)** and **used it directly** to transfer photos back.
+
+![Demo](dist/demo.gif)
+
+</details>
+
+This is powerful but makes platform-specific optimizations harder.
 
 So ffl also ships **native builds**:
 
@@ -272,16 +280,6 @@ So ffl also ships **native builds**:
 If you just want “runs everywhere with zero setup”, use **APE**.  
 If you care about maximum performance and smaller size on a specific platform, use **native**.
 The main differences are binary size and platform-specific integration; performance depends on the platform and workload.
-
-<details>
-<summary><b>🧱 APE demo: Windows (x64) → Android (arm64)</b></summary>
-<br>
-
-This simple demo shows how I sent `ffl.com` from **Windows (x64)** to **Android (arm64)** and **used it directly** to transfer photos back.
-
-![Demo](dist/demo.gif)
-
-</details>
 
 ---
 
@@ -482,13 +480,31 @@ With the Brand addon (not included in `fflo.com`), customize the recipient's dow
 
 ### 3. 🤖 Automation Tips
 
-For local LLMs and agent workflows, the useful distinction is **moving the artifact itself without staging it in cloud storage**. Share datasets, generated reports, or checkpoints over LAN/P2P, pass the link through your existing orchestration, and let the next worker fetch the bytes. Direct sharing has no cloud-storage quota; practical limits are your network, disk, and how long the sender stays available. Add `--e2ee` for file-content privacy across relay fallback.
+FFL automates delivery by turning a data source into a link and managing the transfer. Direct sharing has no cloud-storage quota; practical limits are the network, disk, and sender availability.
 
-For an agent-to-human handoff, share the generated report and return its browser link. For agent-to-agent delivery, start `ffl ./artifacts --e2ee --json handoff.json --hook events.jsonl`, pass the JSON `link` to the next worker, and have it run `ffl download <URL> --resume`. Your orchestrator owns link exchange and process lifetime; ffl handles the transfer.
+#### For Humans
 
-Use [ffl-mcp](https://github.com/nuwainfo/ffl-mcp) to expose transfers as agent tools, or the CLI directly from scripts and CI. Applications can use the [language bindings and embedded interfaces](#5--for-developers-embedded-mode). You can stop foreground sharing with `Ctrl+C`.
+Automate repetitive transfers such as sending backups, photo collections, or large files between your own devices. Set download limits and timeouts to manage unattended shares, and use background sharing or continuous artifact delivery (see below) for recurring deliveries.
+
+#### For Applications
+
+Use FFL in scripts, CI pipelines, or your own software to deliver build artifacts, database exports, and generated reports. Use the CLI for shell pipelines and [language bindings and embedded interfaces](#5--for-developers-embedded-mode) for programmatic session control and transfer events. The common automation patterns below cover JSON output, predictable URLs, and continuous publishing.
+
+#### For AI Agents
+
+Use [ffl-mcp](https://github.com/nuwainfo/ffl-mcp) to give agents file-sharing and downloading tools. An agent can return a browser link to a human, or pass a link to another agent to deliver datasets, logs, reports, and model checkpoints directly from the source.
+
+For CLI-based agent-to-agent delivery:
+
+```bash
+ffl ./artifacts --e2ee --json handoff.json --hook events.jsonl
+```
+
+Pass the JSON `link` to the receiving agent, which runs `ffl download <URL> --resume`. The orchestrator manages link exchange and keeps the sender running until delivery completes. See [E2EE & Authentication](#1--end-to-end-encryption--authentication) for file-content protection.
 
 **Cloud agents and restricted networks:** When direct connections are unavailable in a managed sandbox, use `--preferred-tunnel default:web --force-relay`. HTTP CONNECT and SOCKS5 proxy support, along with custom CA bundles via `SSL_CERT_FILE`, help FFL operate in enterprise and agent environments. The configured network policy still applies; see [ffl-mcp](https://github.com/nuwainfo/ffl-mcp) for integration details.
+
+#### Common automation patterns
 
 **Lifecycle Control & JSON Output**
 
@@ -833,7 +849,7 @@ The CLI keeps diagnostic reporting disabled by default. Enable Sentry error repo
 
 ### 🌐 Decentralized by Design
 
-By default, `ffl` uses built-in public tunnel infrastructure to expose its link and signaling endpoints.
+By default, `ffl` uses built-in public tunnel infrastructure to expose its link and signaling endpoints. **But you're not locked in.**
 
 You can choose a third-party tunnel provider (Cloudflare, ngrok, bore, etc.) or your own tunnel. Direct P2P payloads travel between peers; fallback traffic passes through the selected relay. Discovery may also contact configured STUN/TURN servers. Cloud storage is only used when you explicitly choose `--upload`.
 
