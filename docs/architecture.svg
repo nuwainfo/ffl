@@ -25,7 +25,7 @@
     <rect class="entry" x="326" y="43" width="268" height="66" rx="10"/>
     <rect class="entry" x="614" y="43" width="268" height="66" rx="10"/>
     <text class="heading" x="172" y="71">Humans</text>
-    <text class="sub" x="172" y="91">CLI / Android app</text>
+    <text class="sub" x="172" y="91">CLI / GUI / Android app</text>
     <text class="heading" x="460" y="71">Applications</text>
     <text class="sub" x="460" y="91">Python / JavaScript / Java SDKs</text>
     <text class="heading" x="748" y="71">AI Agents</text>
