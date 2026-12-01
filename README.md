@@ -19,7 +19,7 @@
 | **Applications** | Embed delivery in your software, stream generated data, distribute builds, and track transfer events. | [Python](https://github.com/nuwainfo/ffl-python) · [JavaScript (Node.js)](https://github.com/nuwainfo/ffl-js) · [Java](https://github.com/nuwainfo/ffl-java) · [Embedded Mode](#5--for-developers-embedded-mode) |
 | **AI Agents** | Deliver reports to people and exchange datasets, checkpoints, and other artifacts between agents using links. | [ffl-mcp](https://github.com/nuwainfo/ffl-mcp) · [Skill](skills/ffl) · [Automation Tips](#3--automation-tips) |
 
-![FastFileLink architecture: three entry points, one shared transfer engine, and three transport paths to recipients](docs/architecture.svg)
+![FastFileLink architecture: three entry points, one shared transfer engine, and three transport paths to recipients](docs/Architecture.svg)
 
 ### What makes FFL a data delivery layer?
 
@@ -35,7 +35,7 @@
 - 🧱 **Portable and embeddable** — a single-file [Actually Portable Executable (APE)](https://justine.lol/ape.html), native builds for Windows, Linux and macOS, and Docker.
 - ☁️ **Optional temporary upload to server** (account required) when both sides can’t be online simultaneously.
 
-> 📊 **How does it compare to other tools?** See our [Comparison Guide](docs/Comparison-with-Other-File-Transfer-Tools.md).
+> 📊 **How does it compare to other tools?** See our [Comparison Guide](docs/ComparisonWithOtherFileTransferTools.md).
 
 👉 **Official site:** <https://fastfilelink.com>  
 🛠️ **CLI website:** <https://cli.fastfilelink.com>
@@ -493,7 +493,7 @@ echo "<checksum_from_api>  myfile.zip" | b2sum -c -
 ```
 
 **4. White-label Delivery Experience**
-With the Brand addon (not included in `fflo.com`), customize the recipient's download page with your company logo and branding. 📖 **Learn more:** [White-label Configuration](docs/White-label-Configuration.md)
+With the Brand addon (not included in `fflo.com`), customize the recipient's download page with your company logo and branding. 📖 **Learn more:** [White-label Configuration](docs/WhiteLabelConfiguration.md)
 
 
 ### 3. 🤖 Automation Tips
@@ -611,7 +611,7 @@ Select a specific route with `default:tcp` (Bore), `default:web` (WebSocket-base
   ```
   After setting it, you won’t need to modify the configuration file or add --preferred-tunnel in future commands — it will be remembered until you change it again.
 
-- **➕ Adding or Modifying Tunnels** — Configure additional providers, fallback order, and fixed URLs in `~/.fastfilelink/tunnels.json`. See [Tunnel configuration](docs/configuration/tunnels.md) for the complete example and setup.
+- **➕ Adding or Modifying Tunnels** — Configure additional providers, fallback order, and fixed URLs in `~/.fastfilelink/tunnels.json`. See [Tunnel configuration](docs/configuration/Tunnels.md) for the complete example and setup.
 
   **⚠️ Performance Note**
 
@@ -626,7 +626,7 @@ Select a specific route with `default:tcp` (Bore), `default:web` (WebSocket-base
   * **Custom Branding:** Use your own domain (e.g., `https://share.yourcompany.com`).
   * **Enhanced Security:** Control your own TLS certificates and access policies.
 
-  👉 **Check out the guide:** [How to self-host a sish tunnel for ffl](docs/Self%E2%80%90host-a-sish-tunnel.md)
+  👉 **Check out the guide:** [How to self-host a sish tunnel for ffl](docs/SelfHostASishTunnel.md)
 
 
 ### 5. 🔌 For Developers: Embedded Mode
@@ -659,9 +659,9 @@ This architecture powers both our [Official Android App](https://play.google.com
 Both implementations bundle the **APE version (`ffl.com`)** as their core engine and utilize `--hook` to precisely track sharing and download progress, ensuring a seamless and responsive user experience even in complex mobile or AI-driven environments.
 
 > 📖 **Developer Resources:**
-> * [Embedded Mode & Event Hooks](docs/Embedded-Mode-%26-Event-Hooks.md)
-> * [VFS Implementation Guide](docs/VFS-Implementation-Guide.md)
-> * [DownloadManager Architecture](docs/DownloadManager-Architecture.md)
+> * [Embedded Mode & Event Hooks](docs/EmbeddedModeAndEventHooks.md)
+> * [VFS Implementation Guide](docs/VFSImplementationGuide.md)
+> * [DownloadManager Architecture](docs/DownloadManagerArchitecture.md)
 
 
 ### 6. 📥 Downloading with ffl (wget replacement)
@@ -758,9 +758,9 @@ ffl logout    # Logout and clear credentials
 
 ### 8. Additional Configuration
 
-- [ICE servers (STUN/TURN)](docs/configuration/ice.md) — Configure network discovery and WebRTC relay services.
-- [External addons](docs/configuration/addons.md) — Extend the engine with Python addons and reader hooks.
-- [Tunnel configuration](docs/configuration/tunnels.md) — Customize providers, routing preferences, and fixed URLs.
+- [ICE servers (STUN/TURN)](docs/configuration/ICE.md) — Configure network discovery and WebRTC relay services.
+- [External addons](docs/configuration/Addons.md) — Extend the engine with Python addons and reader hooks.
+- [Tunnel configuration](docs/configuration/Tunnels.md) — Customize providers, routing preferences, and fixed URLs.
 
 ## Privacy & Security
 
@@ -781,7 +781,7 @@ You can choose a third-party tunnel provider (Cloudflare, ngrok, bore, etc.) or 
 > Your overall privacy will then depend on the tunnel provider, your network/ISP, and your local system configuration.
 
 ### 🏠 Self-Hosted Infrastructure
-For privacy and corporate compliance, use your own relay and discovery infrastructure. See [Using Tunnels](#4--using-tunnels) for self-hosting and [ICE configuration](docs/configuration/ice.md) for discovery services.
+For privacy and corporate compliance, use your own relay and discovery infrastructure. See [Using Tunnels](#4--using-tunnels) for self-hosting and [ICE configuration](docs/configuration/ICE.md) for discovery services.
 
 ### 🛡️ Additional Security Controls
 

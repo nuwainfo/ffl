@@ -53,7 +53,7 @@ The main Embedded Mode interfaces are:
 | `--qr` | Writes the QR code as an image file so the host app can display it. |
 | `--vfs` / `vfs://...` | Lets the host application provide a virtual file system, usually for Android `content://` URIs or other non-standard file sources. |
 
-This page focuses on **Embedded Mode and Event Hooks**. The details of VFS are covered separately in `VFS-Implementation-Guide.md`.
+This page focuses on **Embedded Mode and Event Hooks**. The details of VFS are covered separately in `VFSImplementationGuide.md`.
 
 ---
 
