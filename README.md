@@ -13,9 +13,12 @@
 
 **One transfer engine, three ways to use it.** Built around standard HTTPS links, FFL combines direct peer-to-peer (P2P) transfers and HTTP(S) delivery. The recipient can be a person opening a browser, an application consuming a stream, or an agent retrieving an artifact. Direct sharing requires no account.
 
+👉 **Official site:** <https://fastfilelink.com>  
+🛠️ **CLI website:** <https://cli.fastfilelink.com>
+
 | For | What you can do | Get started |
 | --- | --- | --- |
-| **Humans** | Send photos, folders, and large files with a link anyone can open in a browser. | [Quickstart](#quickstart) · [GUI](https://fastfilelink.com) · [Android app](https://play.google.com/store/apps/details?id=com.fastfilelink.wrapper) |
+| **Humans** | Send photos, folders, and large files. Think `croc` or `magic-wormhole`, but with a standard HTTPS link that recipients can open in a browser — no software installation required. | [Quickstart](#quickstart) · [GUI](https://fastfilelink.com) · [Android app](https://play.google.com/store/apps/details?id=com.fastfilelink.wrapper) · [Demo](#demo) · [CLI Comparison](docs/ComparisonWithOtherFileTransferTools.md) |
 | **Applications** | Embed delivery in your software, stream generated data, distribute builds, and track transfer events. | [Python](https://github.com/nuwainfo/ffl-python) · [JavaScript (Node.js)](https://github.com/nuwainfo/ffl-js) · [Java](https://github.com/nuwainfo/ffl-java) · [Embedded Mode](#5--for-developers-embedded-mode) |
 | **AI Agents** | Deliver reports to people and exchange datasets, checkpoints, and other artifacts between agents using links. | [ffl-mcp](https://github.com/nuwainfo/ffl-mcp) · [Skill](skills/ffl) · [Automation Tips](#3--automation-tips) |
 
@@ -35,10 +38,7 @@
 - 🧱 **Portable and embeddable** — a single-file [Actually Portable Executable (APE)](https://justine.lol/ape.html), native builds for Windows, Linux and macOS, and Docker.
 - ☁️ **Optional temporary upload to server** (account required) when both sides can’t be online simultaneously.
 
-> 📊 **How does it compare to other tools?** See our [Comparison Guide](docs/ComparisonWithOtherFileTransferTools.md).
-
-👉 **Official site:** <https://fastfilelink.com>  
-🛠️ **CLI website:** <https://cli.fastfilelink.com>
+### Demo
 
 **🌐 See a zero-install browser download**
 
@@ -661,7 +661,6 @@ Both implementations bundle the **APE version (`ffl.com`)** as their core engine
 > 📖 **Developer Resources:**
 > * [Embedded Mode & Event Hooks](docs/EmbeddedModeAndEventHooks.md)
 > * [VFS Implementation Guide](docs/VFSImplementationGuide.md)
-> * [DownloadManager Architecture](docs/DownloadManagerArchitecture.md)
 
 
 ### 6. 📥 Downloading with ffl (wget replacement)
