@@ -13,8 +13,7 @@
 
 **One transfer engine, three ways to use it.** Built around standard HTTPS links, FFL combines direct peer-to-peer (P2P) transfers and HTTP(S) delivery. The recipient can be a person opening a browser, an application consuming a stream, or an agent retrieving an artifact. Direct sharing requires no account.
 
-👉 **Official site:** <https://fastfilelink.com>  
-🛠️ **CLI website:** <https://cli.fastfilelink.com>
+🛠️ **Platform website:** [platform.fastfilelink.com](https://platform.fastfilelink.com) · 👉 **GUI website:** [fastfilelink.com](https://fastfilelink.com)
 
 | For | What you can do | Get started |
 | --- | --- | --- |
