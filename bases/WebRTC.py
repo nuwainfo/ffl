@@ -39,7 +39,7 @@ FFL_WEBRTC_BENCHMARK = getEnv('FFL_WEBRTC_BENCHMARK', False)
 if FFL_WEBRTC_BACKEND == 'ffl':
     try:
         from ffl_datachannel import (
-            RTCConfiguration, RTCDataChannel, RTCIceServer, RTCPeerConnection, RTCSessionDescription
+            RTCConfiguration, RTCIceServer, RTCPeerConnection, RTCSessionDescription
         )
         from ffl_datachannel.sdp import candidate_from_sdp
     except ImportError as error:
@@ -47,7 +47,7 @@ if FFL_WEBRTC_BACKEND == 'ffl':
             'FFL_WEBRTC_BACKEND=ffl requires the ffl-datachannel package'
         ) from error
 else:
-    from aiortc import (RTCConfiguration, RTCDataChannel, RTCIceServer, RTCPeerConnection, RTCSessionDescription)
+    from aiortc import (RTCConfiguration, RTCIceServer, RTCPeerConnection, RTCSessionDescription)
     from aiortc.sdp import candidate_from_sdp
 
     try:
@@ -59,7 +59,7 @@ else:
         logger.debug(f'Unable to use aiortc_native_sctp: {error}')
 
 from bases.Checksum import DEFAULT_CHECKSUM_ALGORITHM
-from bases.Kernel import getLogger, FFLEvent, Throttler
+from bases.Kernel import getLogger, FFLEvent, Throttler, classForName
 from bases.Utils import ONE_MB, formatSize
 from bases.Progress import Progress
 from bases.Settings import SettingsGetter, TRANSFER_CHUNK_SIZE, TransferTransport
@@ -327,9 +327,190 @@ class ClientInfo:
     detectedIp: Optional[str] = None
 
 
+class RTCSenderPeer:
+    openTimeout = float('inf')
+    candidateLimit = float('inf')
+    requiresCompletionAck = False
+    stopped = False
+
+    @staticmethod
+    def formatBrowserIceCandidate(candidateSDP: str) -> str:
+        """Return an ICE candidate line a browser can pass to addIceCandidate.
+
+        ffl-datachannel keeps the line without a ``candidate:`` prefix, matching
+        aiortc. Chrome, Firefox, and Safari reject that form.
+        """
+        line = candidateSDP.strip()
+        if line.startswith('a='):
+            line = line[2:]
+
+        if line == 'end-of-candidates' or line.startswith('candidate:'):
+            return line
+
+        return f'candidate:{line}'
+
+    def __init__(self):
+        self.pendingCandidates = deque()
+        self.answerApplied = False
+
+    async def applyAnswer(self, description):
+        await self.setRemoteDescription(description)
+        self.answerApplied = True
+
+        while self.pendingCandidates:
+            await self.addRemoteCandidate(self.pendingCandidates.popleft())
+
+    async def acceptCandidate(self, data):
+        if self.answerApplied:
+            await self.addRemoteCandidate(data)
+            return "OK"
+
+        if len(self.pendingCandidates) >= self.candidateLimit:
+            await self.close()
+            raise ValueError('Too many pending remote ICE candidates')
+
+        self.pendingCandidates.append(data)
+        return "queued"
+
+    async def waitForOpen(self):
+        deadline = time.monotonic() + self.openTimeout
+        while self.readyState != 'open':
+            if self.stopped or time.monotonic() >= deadline:
+                return False
+                
+            await asyncio.sleep(0.05)
+
+        return True
+
+
+class NativeRTCPeer(RTCSenderPeer):
+    @classmethod
+    async def connect(cls, peerId, iceServers, q, browserHint):
+        pc = RTCPeerConnection(configuration=RTCConfiguration(iceServers=iceServers))
+
+        @pc.on("icecandidate")
+        async def _onICECandidate(evt):
+            # evt.candidate might be None
+            cand = evt.candidate
+            if cand is None:
+                q.append({"candidate": "end-of-candidates"})
+            else:
+                # to_sdp() omits the candidate: prefix. Browsers require it.
+                q.append({
+                    "candidate": cls.formatBrowserIceCandidate(cand.to_sdp()),
+                    "sdpMid": cand.sdpMid,
+                    "sdpMLineIndex": cand.sdpMLineIndex,
+                })
+
+        # Create data channel and set browser hint immediately
+        dc = pc.createDataChannel("filetransfer", ordered=True)
+
+        # Set browser hint right after data channel creation (perfect timing)
+        if browserHint and hasattr(pc, 'sctp') and pc.sctp and hasattr(pc.sctp, 'transport'):
+            pc.sctp.transport._browser_hint = browserHint
+        elif browserHint:
+            logger.warning(f"Browser hint '{browserHint}' provided but SCTP transport not available")
+        else:
+            pass
+
+        return cls(pc, dc, peerId)
+
+    def __init__(self, pc, dc, peerId):
+        super().__init__()
+        self.pc = pc
+        self.dc = dc
+        self.peerId = peerId
+        self.bufferFlushed = asyncio.Event()
+        self.bufferFlushed.set()
+        dc.on('bufferedamountlow', self.bufferFlushed.set)
+        dc.bufferedAmountLowThreshold = WEBRTC_SEND_BUFFER_LOW_WATER
+
+    @property
+    def progressLabel(self):
+        return _("P2P direct")
+
+    @property
+    def connectionState(self):
+        return self.pc.connectionState
+
+    @property
+    def readyState(self):
+        return self.dc.readyState
+
+    def onMessage(self, callback):
+        self.dc.on('message', callback)
+
+    def replyHeartbeat(self):
+        self.dc.send('PONG')
+
+    def cancelPreview(self):
+        """Native preview cancellation releases the START gate."""
+
+    async def offer(self):
+        await self.pc.setLocalDescription(await self.pc.createOffer())
+        description = self.pc.localDescription
+        return {'type': description.type, 'sdp': description.sdp}
+
+    async def setRemoteDescription(self, description):
+        await self.pc.setRemoteDescription(description)
+
+    async def addRemoteCandidate(self, data):
+        candidateSDP = data["candidate"].removeprefix('a=').removeprefix('candidate:')
+        ice = candidate_from_sdp(candidateSDP)
+        ice.sdpMid = data.get("sdpMid")
+        ice.sdpMLineIndex = data.get("sdpMLineIndex")
+        await self.pc.addIceCandidate(ice)
+
+    async def _waitForBuffer(self, sentBytes, phase):
+        try:
+            await asyncio.wait_for(self.bufferFlushed.wait(), timeout=WEBRTC_SEND_BUFFER_DRAIN_TIMEOUT)
+        except asyncio.TimeoutError as error:
+            raise RuntimeError(
+                f'WebRTC send buffer stalled during {phase} after sending {sentBytes} bytes '
+                f'for peer {self.peerId} (waited {WEBRTC_SEND_BUFFER_DRAIN_TIMEOUT}s)'
+            ) from error
+
+    async def drain(self, sentBytes, phase='EOF send'):
+        if WEBRTC_SEND_BUFFER_HIGH_WATER == 0:
+            await self._waitForBuffer(sentBytes, phase)
+            return
+
+        while self.dc.bufferedAmount > WEBRTC_SEND_BUFFER_LOW_WATER:
+            self.bufferFlushed.clear()
+            
+            if self.dc.bufferedAmount > WEBRTC_SEND_BUFFER_LOW_WATER:
+                await self._waitForBuffer(sentBytes, phase)
+
+    async def sendMessage(self, message):
+        self.dc.send(message)
+
+    async def sendChunk(self, chunk, sentBytes):
+        if self.dc.bufferedAmount >= WEBRTC_SEND_BUFFER_HIGH_WATER:
+            await self.drain(sentBytes, 'chunk send')
+
+        self.dc.send(chunk)
+        
+        if WEBRTC_SEND_BUFFER_HIGH_WATER == 0:
+            self.bufferFlushed.clear()
+
+    async def close(self):
+        await self.pc.close()
+
+
 class WebRTCManager(AsyncLoopExceptionMixin):
     # Transfer chunk size - shared across WebRTC and HTTP downloads
     CHUNK_SIZE = TRANSFER_CHUNK_SIZE
+
+    @staticmethod
+    def _resolveSenderBackend():
+        defaultPeer = NativeRTCPeer
+        
+        backendPath = getEnv('FFL_WEBRTC_SENDER_BACKEND_PATH', f"{defaultPeer.__module__}.{defaultPeer.__qualname__}")
+        backend = classForName(backendPath)
+        if not issubclass(backend, RTCSenderPeer):
+            raise TypeError(f'Invalid WebRTC sender backend: {backendPath}')
+
+        return backend
 
     @classmethod
     def getICEServers(cls):
@@ -353,13 +534,14 @@ class WebRTCManager(AsyncLoopExceptionMixin):
         shareId=None,
         iceServers: Optional[List[RTCIceServer]] = None,
     ):
+        self.senderBackend = self._resolveSenderBackend()
+
         # WebRTC state
         self.loop = asyncio.new_event_loop()
         self.thread = threading.Thread(target=self._runLoop, daemon=True)
         self.thread.start()
-        self.pcs: Set[RTCPeerConnection] = set()
-        self.peers: Dict[str, Tuple[RTCPeerConnection, Optional[ClientInfo], deque]] = {}
-        self.pendingRemoteCandidates: Dict[str, deque] = {}
+        self.pcs: Set[RTCSenderPeer] = set()
+        self.peers: Dict[str, Tuple[RTCSenderPeer, Optional[ClientInfo], deque]] = {}
         self.loggerCallback = loggerCallback
         self.downloadCallback = downloadCallback
         self.exceptionCallback = exceptionCallback
@@ -429,13 +611,12 @@ class WebRTCManager(AsyncLoopExceptionMixin):
         # Generate a unique peer ID
         peerId = uuid.uuid4().hex
 
-        config = RTCConfiguration(iceServers=self.iceServers)
-        pc = RTCPeerConnection(configuration=config)
-        q = deque() # ICE candidate queue
+        q = deque()
+        pc = await self.senderBackend.connect(peerId, self.iceServers, q, browserHint)
+
         self.pcs.add(pc)
         # Store peer connection with its ID (initially no client info) and candidate queue
         self.peers[peerId] = (pc, None, q)
-        self.pendingRemoteCandidates[peerId] = deque()
         self.peerStats[peerId] = {
             "fileSize": fileSize,
             "offset": offset,
@@ -444,39 +625,21 @@ class WebRTCManager(AsyncLoopExceptionMixin):
         # Initialize download completion event for this peer
         self.downloadCompleteEvents[peerId] = threading.Event()
 
-        @pc.on("icecandidate")
-        async def _onICECandidate(evt):
-            # evt.candidate might be None
-            cand = evt.candidate
-            if cand is None:
-                q.append({"candidate": "end-of-candidates"})
-            else:
-                # to_sdp() omits the candidate: prefix. Browsers require it.
-                q.append({
-                    "candidate": self.formatBrowserIceCandidate(cand.to_sdp()),
-                    "sdpMid": cand.sdpMid,
-                    "sdpMLineIndex": cand.sdpMLineIndex,
-                })
-
-        # Create data channel and set browser hint immediately
-        dc = pc.createDataChannel("filetransfer", ordered=True)
-
-        # Set browser hint right after data channel creation (perfect timing)
-        if browserHint and hasattr(pc, 'sctp') and pc.sctp and hasattr(pc.sctp, 'transport'):
-            pc.sctp.transport._browser_hint = browserHint
-        elif browserHint:
-            logger.warning(f"Browser hint '{browserHint}' provided but SCTP transport not available for peer {peerId}")
-
         # Track sendFile task for proper cleanup
         task = asyncio.create_task(
-            self.sendFile(dc, peerId, reader, fileSize, getSizeFunc, offset=offset, e2eeManager=e2eeManager)
+            self.sendFile(pc, peerId, reader, fileSize, getSizeFunc, offset=offset, e2eeManager=e2eeManager)
         )
         self.sendFileTasks[peerId] = task
 
-        offer = await pc.createOffer()
-        await pc.setLocalDescription(offer)
+        try:
+            description = await pc.offer()
+        except BaseException:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+            await self._cleanupPeer(peerId)
+            raise
 
-        return {"type": pc.localDescription.type, "sdp": pc.localDescription.sdp, "peerId": peerId}
+        return {**description, "peerId": peerId}
 
     async def setAnswer(self, data: Dict[str, Any]):
         if "peerId" not in data:
@@ -530,37 +693,9 @@ class WebRTCManager(AsyncLoopExceptionMixin):
         )
 
         desc = RTCSessionDescription(sdp=data["sdp"], type=data["type"])
-        await pc.setRemoteDescription(desc)
-
-        pendingCandidates = self.pendingRemoteCandidates.get(peerId, ())
-        while pendingCandidates:
-            await self._addIceCandidate(pc, pendingCandidates.popleft())
+        await pc.applyAnswer(desc)
 
         return "OK"
-
-    @staticmethod
-    def formatBrowserIceCandidate(candidateSDP: str) -> str:
-        """Return an ICE candidate line a browser can pass to addIceCandidate.
-
-        ffl-datachannel keeps the line without a ``candidate:`` prefix, matching
-        aiortc. Chrome, Firefox, and Safari reject that form.
-        """
-        line = candidateSDP.strip()
-        if line.startswith('a='):
-            line = line[2:]
-
-        if line == 'end-of-candidates' or line.startswith('candidate:'):
-            return line
-
-        return f'candidate:{line}'
-
-    async def _addIceCandidate(self, pc: RTCPeerConnection, data: Dict[str, Any]):
-        """Parse and add one browser ICE candidate after remote SDP is available."""
-        candidateSDP = data["candidate"].removeprefix('a=').removeprefix('candidate:')
-        ice = candidate_from_sdp(candidateSDP)
-        ice.sdpMid = data.get("sdpMid")
-        ice.sdpMLineIndex = data.get("sdpMLineIndex")
-        await pc.addIceCandidate(ice)
 
     async def addCandidate(self, data: Dict[str, Any]):
         if "peerId" not in data:
@@ -583,13 +718,7 @@ class WebRTCManager(AsyncLoopExceptionMixin):
         if not candLine or candLine.strip() == "end-of-candidates":
             return "skip"
 
-        if pc.remoteDescription is None:
-            self.pendingRemoteCandidates[peerId].append(data)
-            return "queued"
-
-        await self._addIceCandidate(pc, data)
-
-        return "OK"
+        return await pc.acceptCandidate(data)
 
     async def notifyDownloadComplete(self, data: Dict[str, Any]):
         """Handle browser notification that download is complete"""
@@ -664,14 +793,13 @@ class WebRTCManager(AsyncLoopExceptionMixin):
         self.downloadCompleteEvents.pop(peerId, None)
         self.sendFileTasks.pop(peerId, None)
         self.peerStats.pop(peerId, None)
-        self.pendingRemoteCandidates.pop(peerId, None)
 
-    async def _failPeerWithErrorCode(self, dc: RTCDataChannel, peerId: str, errorMsg: str, errorCode: str):
+    async def _failPeerWithErrorCode(self, peer: RTCSenderPeer, peerId: str, errorMsg: str, errorCode: str):
         """
         Unified helper for reporting a fatal peer error and aborting the transfer
 
         Args:
-            dc: Data channel to send error message
+            peer: Sender peer to notify
             peerId: Peer identifier
             errorMsg: Error message to log and raise
             errorCode: Error code to send to client (e.g., "ERROR:STALE", "ERROR:TIMEOUT",
@@ -680,7 +808,7 @@ class WebRTCManager(AsyncLoopExceptionMixin):
         logger.info(errorMsg)
 
         try:
-            dc.send(errorCode)
+            await peer.sendMessage(errorCode)
         except Exception as e:
             logger.debug(f'Unable to send {errorCode} ({e}) for peer {peerId}')
 
@@ -720,62 +848,9 @@ class WebRTCManager(AsyncLoopExceptionMixin):
             )
             clientInfo.isLocalConnection = isLocal
 
-    async def _waitForSendBufferDrain(self, bufferFlushed, peerId, sentBytes, phase):
-        try:
-            await asyncio.wait_for(bufferFlushed.wait(), timeout=WEBRTC_SEND_BUFFER_DRAIN_TIMEOUT)
-        except asyncio.TimeoutError as e:
-            raise RuntimeError(
-                f"WebRTC send buffer stalled during {phase} after sending {sentBytes} bytes "
-                f"for peer {peerId} (waited {WEBRTC_SEND_BUFFER_DRAIN_TIMEOUT}s)"
-            ) from e
-
-    async def _waitForSendBufferCapacity(self, dc, bufferFlushed, peerId, sentBytes):
-        """Wait only when the send buffer reaches the configured high watermark."""
-        if WEBRTC_SEND_BUFFER_HIGH_WATER == 0:
-            # Exact legacy behavior. The event starts set, each send clears it,
-            # and the next chunk waits for bufferedamountlow.
-            await self._waitForSendBufferDrain(
-                bufferFlushed, peerId, sentBytes, "chunk send"
-            )
-            return
-
-        if dc.bufferedAmount < WEBRTC_SEND_BUFFER_HIGH_WATER:
-            return
-
-        # Hysteresis: after hitting HIGH, resume only at/below LOW.
-        #
-        # Clear before re-checking the level. If bufferedamountlow races with
-        # this code, its handler sets the Event again and the wake-up is not
-        # lost.
-        while dc.bufferedAmount > WEBRTC_SEND_BUFFER_LOW_WATER:
-            bufferFlushed.clear()
-
-            if dc.bufferedAmount <= WEBRTC_SEND_BUFFER_LOW_WATER:
-                return
-
-            await self._waitForSendBufferDrain(
-                bufferFlushed, peerId, sentBytes, "high-water drain"
-            )
-
-    async def _waitForSendBufferLow(self, dc, bufferFlushed, peerId, sentBytes, phase):
-        """Wait until LOW before sending a terminal/control boundary message."""
-        if WEBRTC_SEND_BUFFER_HIGH_WATER == 0:
-            await self._waitForSendBufferDrain(
-                bufferFlushed, peerId, sentBytes, phase
-            )
-            return
-
-        while dc.bufferedAmount > WEBRTC_SEND_BUFFER_LOW_WATER:
-            bufferFlushed.clear()
-            if dc.bufferedAmount <= WEBRTC_SEND_BUFFER_LOW_WATER:
-                return
-            await self._waitForSendBufferDrain(
-                bufferFlushed, peerId, sentBytes, phase
-            )
-
     async def sendFile(
         self,
-        dc: RTCDataChannel,
+        peer: RTCSenderPeer,
         peerId: str,
         reader,
         fileSize: Optional[int],
@@ -800,11 +875,11 @@ class WebRTCManager(AsyncLoopExceptionMixin):
                 elif message == "PING":
                     # Respond to heartbeat
                     try:
-                        dc.send("PONG")
+                        peer.replyHeartbeat()
                     except Exception as e:
                         logger.debug(f"PONG error {e} for peer {peerId}")
                 elif message == "CANCEL":
-                    # Optional: support explicit cancellation
+                    peer.cancelPreview()
                     logger.info(f"Client cancelled preview for peer {peerId}")
                     startReceived.set() # Exit wait loop
                 elif message.startswith("LOCAL:"):
@@ -813,30 +888,39 @@ class WebRTCManager(AsyncLoopExceptionMixin):
                     logger.debug(f"Unrecognized {message} for peer {peerId}")
 
         # Set up message handler FIRST (before waiting for open)
-        dc.on("message", onMessage)
+        peer.onMessage(onMessage)
 
         # Now wait for channel to open
-        while dc.readyState != "open":
-            await asyncio.sleep(0.05)
+        if not await peer.waitForOpen():
+            await self._cleanupPeer(peerId)
+            return
 
         logger.debug(f"Waiting for START signal (heartbeat mode) for peer {peerId}")
         waitStartBegin = time.monotonic()
 
         # Wait for START with heartbeat validation
         while not startReceived.is_set():
+            if peer.stopped:
+                await self._cleanupPeer(peerId)
+                return
+
             now = time.monotonic()
 
             # Check if client heartbeat is lost (page closed, network disconnected, etc.)
             if now - lastHeartbeat > HEARTBEAT_IDLE_TIMEOUT:
                 errorMsg = f"Client heartbeat lost (>{HEARTBEAT_IDLE_TIMEOUT}s) before START for peer {peerId}"
-                await self._failPeerWithErrorCode(dc, peerId, errorMsg, "ERROR:STALE")
+                await self._failPeerWithErrorCode(peer, peerId, errorMsg, "ERROR:STALE")
 
             # Optional: hard upper limit to prevent server resource exhaustion
             if now - waitStartBegin > MAX_WAIT_FOR_START:
                 errorMsg = f"Client never started within {MAX_WAIT_FOR_START}s for peer {peerId}"
-                await self._failPeerWithErrorCode(dc, peerId, errorMsg, "ERROR:TIMEOUT")
+                await self._failPeerWithErrorCode(peer, peerId, errorMsg, "ERROR:TIMEOUT")
 
             await asyncio.sleep(1.0)
+
+        if peer.stopped:
+            await self._cleanupPeer(peerId)
+            return
 
         logger.info(f"Client ready to receive file for peer {peerId}")
 
@@ -900,7 +984,7 @@ class WebRTCManager(AsyncLoopExceptionMixin):
             # any "ERROR:" message as fatal and falls back to HTTP resume.
             if offset > 0 and offset % e2eeManager.chunkSize != 0:
                 await self._failPeerWithErrorCode(
-                    dc, peerId,
+                    peer, peerId,
                     f"WebRTC E2EE resume offset {offset} is not aligned to chunkSize "
                     f"{e2eeManager.chunkSize} for peer {peerId}",
                     "ERROR:E2EE_UNALIGNED_RESUME"
@@ -914,24 +998,6 @@ class WebRTCManager(AsyncLoopExceptionMixin):
         if self.checksumStore:
             checksumSession = self.checksumStore.begin(transport='webrtc', e2ee=bool(streamEncryptor))
             shouldCommitChecksum = offset == 0
-
-        bufferFlushed = asyncio.Event()
-        bufferFlushed.set()
-
-        def setFlushed():
-            bufferFlushed.set()
-
-        dc.on("bufferedamountlow", setFlushed)
-        dc.bufferedAmountLowThreshold = WEBRTC_SEND_BUFFER_LOW_WATER
-
-        legacySendBufferMode = WEBRTC_SEND_BUFFER_HIGH_WATER == 0
-        logger.debug(
-            "WebRTC send-buffer mode for peer %s: %s (high=%d, low=%d)",
-            peerId,
-            "legacy" if legacySendBufferMode else "watermark",
-            WEBRTC_SEND_BUFFER_HIGH_WATER,
-            WEBRTC_SEND_BUFFER_LOW_WATER,
-        )
 
         sent = offset # Start counting from offset
         
@@ -971,16 +1037,13 @@ class WebRTCManager(AsyncLoopExceptionMixin):
 
         try:
             while True:
+                if peer.stopped:
+                    await self._cleanupPeer(peerId)
+                    return
+
                 chunk = await loop.run_in_executor(None, _iterNextChunk, chunkIter)
                 if chunk is None:
                     break
-
-                # Watermark mode sends freely below HIGH and pauses until LOW
-                # only after HIGH is reached. Legacy 0/0 mode keeps the old
-                # one-chunk-at-a-time Event gate.
-                await self._waitForSendBufferCapacity(
-                    dc, bufferFlushed, peerId, sent
-                )
 
                 # Track plaintext size before encryption
                 plaintextSize = len(chunk)
@@ -995,12 +1058,9 @@ class WebRTCManager(AsyncLoopExceptionMixin):
                 if benchmark:
                     benchmark.start()
 
-                dc.send(chunk)
+                await peer.sendChunk(chunk, sent)
                 sent += plaintextSize # Count plaintext bytes, not encrypted bytes
 
-                if legacySendBufferMode:
-                    bufferFlushed.clear()
-                
                 if benchmark:
                     benchmark.add(plaintextSize)
                     
@@ -1018,7 +1078,7 @@ class WebRTCManager(AsyncLoopExceptionMixin):
                             bytesSinceLastSleep = 0
 
                 # Progress logging every 5MB or every 2 seconds
-                progress.update(sent, extraText=_("P2P direct"))
+                progress.update(sent, extraText=peer.progressLabel)
 
                 # Trigger webrtcTransferProgress event (throttled)
                 if progressThrottler.shouldTrigger():
@@ -1040,9 +1100,7 @@ class WebRTCManager(AsyncLoopExceptionMixin):
             # Bound the outstanding application queue before EOF. The ordered
             # data channel itself preserves message ordering, so watermark mode
             # only needs to drain to LOW; legacy 0/0 mode keeps the old wait.
-            await self._waitForSendBufferLow(
-                dc, bufferFlushed, peerId, sent, "EOF send"
-            )
+            await peer.drain(sent)
 
             if benchmark:
                 benchmark.finish()            
@@ -1051,10 +1109,10 @@ class WebRTCManager(AsyncLoopExceptionMixin):
                 checksumSession.commit()
 
             # Send EOF marker
-            dc.send("EOF")
+            await peer.sendMessage("EOF")
 
             # Final progress update
-            progress.update(sent, forceLog=True, extraText=_("P2P direct"), forceFinish=fileSize is None)
+            progress.update(sent, forceLog=True, extraText=peer.progressLabel, forceFinish=fileSize is None)
 
             # Trigger webrtcTransferCompleted event
             duration = time.time() - transferStartTime
@@ -1096,6 +1154,10 @@ class WebRTCManager(AsyncLoopExceptionMixin):
                 finally:
                     executor.shutdown(wait=False)
 
+                if not completed and peer.requiresCompletionAck:
+                    await self._cleanupPeer(peerId)
+                    return
+
                 if not completed:
                     logger.warning(
                         f"Timeout waiting for browser completion signal for peer {peerId}, proceeding with cleanup"
@@ -1122,7 +1184,7 @@ class WebRTCManager(AsyncLoopExceptionMixin):
 
             # Send ERROR to datachannel
             try:
-                dc.send("ERROR")
+                await peer.sendMessage("ERROR")
             except Exception as ee:
                 logger.debug(f"Failed to send ERROR message to data channel: {ee}")
 
@@ -1152,7 +1214,6 @@ class WebRTCManager(AsyncLoopExceptionMixin):
         # Clear all tracking dictionaries
         self.pcs.clear()
         self.peers.clear()
-        self.pendingRemoteCandidates.clear()
         self.downloadCompleteEvents.clear()
         self.sendFileTasks.clear()
 

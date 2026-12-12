@@ -43,6 +43,7 @@ from concurrent.futures import ThreadPoolExecutor
 from cryptography.hazmat.primitives import serialization
 
 from bases.crypto import CryptoInterface
+from bases.Settings import TRANSFER_CHUNK_SIZE
 from bases.E2EE import CryptoHelper, E2EEManager, StreamDecryptor
 
 from tests.CoreTestBase import LOCAL_TEST_SERVER_URL
@@ -672,9 +673,8 @@ class E2EEDownloadTest(ResumeTestBase):
         # Extract download URL: https://host/uid → https://host/uid/download
         downloadUrl = shareLink.rstrip('/') + '/download'
 
-        # Use chunk size of 256KB (standard E2E chunk size)
-        chunkSize = 256 * 1024
-        resumeOffset = chunkSize * 2 # Skip 2 chunks (512KB)
+        chunkSize = TRANSFER_CHUNK_SIZE
+        resumeOffset = chunkSize * 2
 
         # Download first part (0 to resumeOffset-1)
         part1, status1, headers1 = self._downloadRange(downloadUrl, start=0, end=resumeOffset - 1)
@@ -715,8 +715,7 @@ class E2EEDownloadTest(ResumeTestBase):
         # Extract download URL: https://host/uid → https://host/uid/download
         downloadUrl = shareLink.rstrip('/') + '/download'
 
-        # Use chunk size of 256KB
-        chunkSize = 256 * 1024
+        chunkSize = TRANSFER_CHUNK_SIZE
         resumeOffset = chunkSize + 12345 # Mid-chunk offset (non-aligned)
 
         # Download first part (0 to resumeOffset-1)
@@ -771,11 +770,9 @@ class E2EEDownloadTest(ResumeTestBase):
 
         downloadUrl = shareLink.rstrip('/') + '/download'
 
-        # Both starts floor-divide, and both ends ceil-divide, to chunk index 0
-        # (chunkSize = 256 * 1024 = 262144) -- deliberately different starts AND
-        # different ends so the requests aren't trivially identical.
-        dataA, statusA, headersA = self._downloadRange(downloadUrl, start=1000, end=2000)
-        dataB, statusB, headersB = self._downloadRange(downloadUrl, start=200000, end=201000)
+        chunkSize = TRANSFER_CHUNK_SIZE
+        dataA, statusA, headersA = self._downloadRange(downloadUrl, start=chunkSize // 8, end=chunkSize // 4)
+        dataB, statusB, headersB = self._downloadRange(downloadUrl, start=chunkSize // 2, end=chunkSize - 2)
 
         self.assertEqual(statusA, 206)
         self.assertEqual(statusB, 206)
@@ -785,7 +782,7 @@ class E2EEDownloadTest(ResumeTestBase):
         print(f"[Test] Content-Range A: {headersA.get('Content-Range')}")
         print(f"[Test] Content-Range B: {headersB.get('Content-Range')}")
         self.assertEqual(headersA.get('Content-Range'), headersB.get('Content-Range'))
-        self.assertEqual(headersA.get('Content-Range'), 'bytes 0-262143/1048576')
+        self.assertEqual(headersA.get('Content-Range'), f'bytes 0-{chunkSize - 1}/{self.originalFileSize}')
 
         # If the same (key, nonce) pair were used to encrypt different-length
         # plaintext windows (the bug), these ciphertexts would differ. After the
