@@ -4,7 +4,9 @@ Build FastFileLink from the public source checkout using Conda (Python 3.12), Ru
 
 Use a dedicated build environment and keep network access to GitHub, Conda, PyPI, and crates.io available during the build.
 
-Both build scripts accept `REQUIREMENTS.txt` and `requirements.txt` on case-sensitive and case-insensitive filesystems, including WSL. If both names exist, `REQUIREMENTS.txt` takes precedence. The original dependency file is preserved.
+The existing `BuildCLI.sh` and `BuildCLI.bat` entry points select the public build when the Features addon is absent. Public builds use a separate workspace and the checked-in public assets. The full-source release workflow continues to use the original build steps and environment.
+
+Both public build scripts accept `REQUIREMENTS.txt` and `requirements.txt`, including on WSL. The uppercase filename takes precedence. The full-source Bash build also accepts either filename; the full-source Windows build continues to use the caller's prepared Conda environment.
 
 ## Linux (x86_64)
 
@@ -54,6 +56,6 @@ With Python, setuptools and wheel installed:
 python -m unittest tests.BuildPackagingTest
 ```
 
-The regression tests exercise wheel packaging from a checkout with an arbitrary directory name, isolation from neighboring files, and runtime preparation without commercial addons. For each native target, run the generated executable's `--help` and `--version`, then perform a LAN share/download and verify the downloaded bytes.
+The regression tests exercise requirements filename selection, public/full-source build dispatch, wheel packaging from an arbitrary checkout directory, isolation from neighboring files, and runtime preparation without commercial addons. For each native target, run the generated executable's `--help` and `--version`, then perform a LAN share/download and verify the downloaded bytes.
 
 The APE executable (`ffl.com` / `fflo.com`) uses a separate Cosmopolitan build toolchain.

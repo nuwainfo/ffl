@@ -3,6 +3,7 @@
 
 from pathlib import Path
 import shutil
+import os
 import subprocess
 import sys
 import tempfile
@@ -73,10 +74,88 @@ class BuildPackagingTest(unittest.TestCase):
         self.assertEqual(lower.read_text(encoding="utf-8"), "public\n")
         self.assertEqual(upper.read_text(encoding="utf-8"), "full-source\n")
 
+    def testShellPublicDispatchAndArguments(self):
+        if sys.platform == "win32" or shutil.which("bash") is None:
+            self.skipTest("Bash required")
+        dist = self.checkout / "dist"
+        shutil.copy2(ROOT / "dist/BuildCLI.sh", dist / "BuildCLI.sh")
+        # Probe dispatch without starting Conda, downloading or compiling.
+        (dist / "BuildPublicCLI.sh").write_text(
+            '#!/bin/bash\nprintf "%s\\n" "$@"\nexit 23\n', encoding="utf-8"
+        )
+        result = subprocess.run(
+            ["bash", str(dist / "BuildCLI.sh"), "linux", "manyLinux"],
+            cwd=self.workspace, capture_output=True, text=True,
+        )
+        self.assertEqual(result.returncode, 23)
+        self.assertEqual(result.stdout.splitlines(), ["linux", "manyLinux"])
+
+    def testShellFullSourceDispatch(self):
+        if sys.platform == "win32" or shutil.which("bash") is None:
+            self.skipTest("Bash required")
+        dist = self.checkout / "dist"
+        shutil.copy2(ROOT / "dist/BuildCLI.sh", dist / "BuildCLI.sh")
+        (self.checkout / "addons/Features.py").touch()
+        (dist / "BuildPublicCLI.sh").write_text("exit 23\n", encoding="utf-8")
+        tools = self.workspace / "tools"
+        tools.mkdir()
+        curl = tools / "curl"
+        curl.write_text("#!/bin/bash\necho original-download-step\nexit 37\n",
+                        encoding="utf-8")
+        curl.chmod(0o755)
+        env = {**os.environ, "HOME": str(self.workspace),
+               "PATH": str(tools) + os.pathsep + os.environ["PATH"]}
+        result = subprocess.run(
+            ["bash", str(dist / "BuildCLI.sh"), "linux", "manyLinux"],
+            cwd=dist, capture_output=True, text=True, env=env,
+        )
+        self.assertEqual(result.returncode, 37)
+        self.assertIn("original-download-step", result.stdout)
+
+    def testWindowsPublicDispatchAndArguments(self):
+        if sys.platform != "win32":
+            self.skipTest("Windows CMD required")
+        dist = self.checkout / "dist"
+        shutil.copy2(ROOT / "dist/BuildCLI.bat", dist / "BuildCLI.bat")
+        (dist / "BuildPublicCLI.bat").write_text(
+            '@echo off\necho %~1\nexit /b 23\n', encoding="utf-8"
+        )
+        result = subprocess.run(
+            [os.environ.get("COMSPEC", "cmd.exe"), "/d", "/c",
+             'call "' + str(dist / "BuildCLI.bat") + '" ffl_build'],
+            cwd=self.workspace, capture_output=True, text=True,
+        )
+        self.assertEqual(result.returncode, 23)
+        self.assertEqual(result.stdout.strip(), "ffl_build")
+
+    def testWindowsFullSourceDispatch(self):
+        if sys.platform != "win32":
+            self.skipTest("Windows CMD required")
+        dist = self.checkout / "dist"
+        shutil.copy2(ROOT / "dist/BuildCLI.bat", dist / "BuildCLI.bat")
+        (self.checkout / "addons/Features.py").touch()
+        (dist / "BuildPublicCLI.bat").write_text("exit /b 23\n", encoding="utf-8")
+        tools = self.workspace / "tools"
+        tools.mkdir()
+        (tools / "conda.bat").write_text(
+            "@echo off\necho original-conda %*\nexit 37\n", encoding="utf-8"
+        )
+        env = {**os.environ, "PATH": str(tools) + os.pathsep + os.environ["PATH"]}
+        result = subprocess.run(
+            [os.environ.get("COMSPEC", "cmd.exe"), "/d", "/c",
+             'call "' + str(dist / "BuildCLI.bat") + '" ffl_build'],
+            cwd=dist, capture_output=True, text=True, env=env,
+        )
+        self.assertEqual(result.returncode, 37)
+        self.assertIn("original-conda activate ffl_build", result.stdout)
+
     def testPublicWheelFromArbitraryCheckout(self):
         unrelated = self.workspace / "dist" / "keep.txt"
         unrelated.parent.mkdir()
         unrelated.write_text("keep", encoding="utf-8")
+        privateAsset = self.workspace / "FileShareServer/static/js/private.js"
+        privateAsset.parent.mkdir(parents=True)
+        privateAsset.write_text("private asset", encoding="utf-8")
         output = self.workspace / "wheels"
         self.runPython(self.checkout / "dist/CLI/BuildWheel.py", "--output-dir", output)
         wheels = list(output.glob("ffl*.whl"))
@@ -89,6 +168,7 @@ class BuildPackagingTest(unittest.TestCase):
                 "FileShare/static/js/example.js",
                 "FileShare/locales/en/LC_MESSAGES/messages.po",
             }.issubset(names))
+            self.assertNotIn("FileShare/static/js/private.js", names)
             entry = next(name for name in names if name.endswith("/entry_points.txt"))
             self.assertIn(b"ffl = FileShare.FFL:main", archive.read(entry))
         self.assertEqual(unrelated.read_text(encoding="utf-8"), "keep")

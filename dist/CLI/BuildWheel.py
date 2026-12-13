@@ -12,7 +12,7 @@ import sys
 import tempfile
 
 
-def buildWheel(sourceRoot: Path, outputDir: Path, serverStaticDir: Path | None = None):
+def buildWheel(sourceRoot: Path, outputDir: Path):
     sourceRoot = sourceRoot.resolve()
     outputDir = outputDir.resolve()
     outputDir.mkdir(parents=True, exist_ok=True)
@@ -32,19 +32,10 @@ def buildWheel(sourceRoot: Path, outputDir: Path, serverStaticDir: Path | None =
         for name in ("bases", "addons", "static", "locales"):
             shutil.copytree(sourceRoot / name, package / name, ignore=ignore)
 
-        # The public checkout already contains the web assets. The full build can
-        # overlay its companion server assets without modifying the checkout.
-        if serverStaticDir is not None and serverStaticDir.is_dir():
-            for name in ("js", "client", "css", "locales"):
-                folder = serverStaticDir / name
-                if folder.is_dir():
-                    shutil.copytree(folder, package / "static" / name,
-                                    dirs_exist_ok=True, ignore=ignore)
-
         shutil.copy2(sourceRoot / "dist" / "CLI" / "Setup.py", stage / "Setup.py")
         subprocess.run(
             [sys.executable, "Setup.py", "bdist_wheel", "--dist-dir", str(outputDir)],
-            cwd=stage, check=True,
+            cwd=stage, check=True, env={**os.environ, "FFL_PUBLIC_WHEEL": "1"},
         )
 
 
@@ -53,10 +44,7 @@ def main():
     parser.add_argument("--source-root", type=Path, default=Path(__file__).resolve().parents[2])
     parser.add_argument("--output-dir", type=Path, required=True)
     args = parser.parse_args()
-    configured = os.environ.get("FFL_SERVER_STATIC_DIR")
-    serverStatic = (Path(configured).resolve() if configured else
-                    args.source_root.resolve().parent / "FileShareServer" / "static")
-    buildWheel(args.source_root, args.output_dir, serverStatic)
+    buildWheel(args.source_root, args.output_dir)
 
 
 if __name__ == "__main__":

@@ -534,16 +534,21 @@ def handleInfoVersionCommand(output=None, short=False):
 class CLIHandler:
     """Command line interface handler"""
 
+    def __init__(self):
+        # Preserve full-source payload initialization; public runtime commands
+        # do not need the optional Features addon.
+        self.writer = PayloadWriter(verbose=True, printOut=True) if featuresSupported else None
+        self.reader = PayloadReader(verbose=True, printOut=True) if featuresSupported else None
+
     def handleWriteCommand(self, args: argparse.Namespace) -> None:
         """Handle write command from CLI"""
         if args.edit_elf:
             editELF(inputFile=args.edit_elf, outputFile=args.output)
         else:
-            if PayloadWriter is None:
+            if self.writer is None:
                 raise RuntimeError("Writing feature payloads requires the Features addon")
-            writer = PayloadWriter(verbose=True, printOut=True)
             enableCompression = not args.noCompress
-            writer.writePayload(
+            self.writer.writePayload(
                 inputPath=args.input,
                 outputPath=args.output,
                 dataContent=args.data,
@@ -555,10 +560,9 @@ class CLIHandler:
 
     def handleReadCommand(self, args: argparse.Namespace) -> None:
         """Handle read command from CLI"""
-        if PayloadReader is None:
+        if self.reader is None:
             raise RuntimeError("Reading feature payloads requires the Features addon")
-        reader = PayloadReader(verbose=True, printOut=True)
-        payload = reader.readPayload(
+        payload = self.reader.readPayload(
             inputPath=args.input, sectionName=args.section, secret=args.secret, outputPath=args.output
         )
 
@@ -567,7 +571,7 @@ class CLIHandler:
                 text = payload.decode('utf-8')
                 print(text)
             except UnicodeDecodeError:
-                reader.log("Binary payload detected, printing as base64")
+                self.reader.log("Binary payload detected, printing as base64")
                 print(base64.b64encode(payload).decode('ascii'))
 
     def handlePyappCommand(self, args: argparse.Namespace) -> None:
