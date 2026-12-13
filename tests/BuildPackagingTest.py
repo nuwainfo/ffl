@@ -122,8 +122,8 @@ class BuildPackagingTest(unittest.TestCase):
         )
         result = subprocess.run(
             [os.environ.get("COMSPEC", "cmd.exe"), "/d", "/c",
-             'call "' + str(dist / "BuildCLI.bat") + '" ffl_build'],
-            cwd=self.workspace, capture_output=True, text=True,
+             "BuildCLI.bat", "ffl_build"],
+            cwd=dist, capture_output=True, text=True,
         )
         self.assertEqual(result.returncode, 23)
         self.assertEqual(result.stdout.strip(), "ffl_build")
@@ -143,7 +143,7 @@ class BuildPackagingTest(unittest.TestCase):
         env = {**os.environ, "PATH": str(tools) + os.pathsep + os.environ["PATH"]}
         result = subprocess.run(
             [os.environ.get("COMSPEC", "cmd.exe"), "/d", "/c",
-             'call "' + str(dist / "BuildCLI.bat") + '" ffl_build'],
+             "BuildCLI.bat", "ffl_build"],
             cwd=dist, capture_output=True, text=True, env=env,
         )
         self.assertEqual(result.returncode, 37)
