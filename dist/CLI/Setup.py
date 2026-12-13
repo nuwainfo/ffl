@@ -38,9 +38,9 @@ from bases.Kernel import PUBLIC_VERSION # isort:skip
 setup(
     name="ffl",
     version=PUBLIC_VERSION,
-    packages=find_packages(),
+    packages=find_packages(include=["FileShare", "FileShare.*"]),
     package_data={
-        "FileShare": ["static/**/*","addons/impl/assets/**/*"],
+        "FileShare": ["static/**/*", "addons/impl/assets/**/*", "locales/**/*"],
     },
     entry_points={
         "console_scripts": ["ffl=FileShare.FFL:main"],

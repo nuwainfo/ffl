@@ -1,297 +1,147 @@
 #!/bin/bash
-OS=$1
-TARGET=$2
 set -e
-set -x
-
 set -o pipefail
 
-currentStep="INIT"
-
-step() {
-    currentStep="$1"
-    echo
-    echo "=============================="
-    echo "▶ STEP: $currentStep"
-    echo "=============================="
-}
-
-currentDir="$(pwd)" # dist
-parentDir="$(dirname "$currentDir")" # FileShare
+OS=${1:-}
+TARGET=${2:-}
+currentDir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+rootDir="$(dirname "$currentDir")"
 export PATH="$HOME/.cargo/bin:$PATH"
+export PYTHONIOENCODING=utf-8
 
-downloadPyapp() {
-
-    echo "Download, unzip and rename pyapp folder"
-
-    curl -L https://github.com/ofek/pyapp/releases/latest/download/source.tar.gz -o pyapp-source.tar.gz
-
-    rm -rf ../pyapp_$OS
-    mkdir -p ../pyapp_$OS
-    tar -xzf pyapp-source.tar.gz --strip-components=1 -C ../pyapp_$OS
-
-    echo "Delete pyapp-source.tar.gz"
-    rm -f pyapp-source.tar.gz
-
-}
-
-createWheel() {
-    echo "Copy Setup.py"
-    cp "$currentDir/CLI/Setup.py" "$parentDir/../"
-
-    cd "$parentDir"
-    cd ..
-
-    echo "Build wheel"
-    python3 Setup.py bdist_wheel
-
-    cd dist
-
-    echo "Get wheel filename"
-
-    wheelFile=""
-    for f in ffl*.whl; do
-        wheelFile="$f"
-        break
-    done
-
-    if [ -z "$wheelFile" ]; then
-        echo "No wheel file found!"
+case "$OS" in
+    linux)
+        [ "$(uname -s)" = Linux ] && [ "$(uname -m)" = x86_64 ] || {
+            echo "The Linux build requires an x86_64 Linux host." >&2
+            exit 1
+        }
+        ;;
+    darwin)
+        [ "$(uname -s)" = Darwin ] && [ "$(uname -m)" = arm64 ] || {
+            echo "The macOS build requires an Apple Silicon host with Rosetta." >&2
+            exit 1
+        }
+        ;;
+    *)
+        echo "Usage: BuildCLI.sh linux [manyLinux] | BuildCLI.sh darwin" >&2
         exit 1
-    fi
-
-    echo "Installing wheel: $wheelFile"
-    python3 -m pip install "$wheelFile" --force-reinstall --no-warn-script-location
-
-    cd ../FileShare
-
-    echo "Copy wheel file to pyapp folder"
-    cp "../dist/$wheelFile" "$parentDir/pyapp_$OS/"
-    export wheelFile
-    
-    cd ..
-
-    echo "Delete unused files"
-    rm -rf dist
-    rm -rf build
-    rm -rf ffl.egg-info
-    rm -f Setup.py
-
-    cd FileShare
-}
-
-createPythonTarGz() {
-    local platform="${1:-native}"
-
-    unset CONDA_SUBDIR
-    envName="ffl_python_temp"
-
-    if [ "$OS" = "darwin" ] && [ "$platform" = "x86_64" ]; then
-        export CONDA_SUBDIR=osx-64
-        envName="ffl_python_temp_x86_64"
-    fi
-    
-    #在遠端主機ssh連線時用的
-    if [ "$OS" = "linux" ]; then 
-        source "${CONDA_BASE:-$HOME/miniconda3}/etc/profile.d/conda.sh" 
-    fi
-
-    eval "$(conda shell.bash hook)"
-    rm -rf "$envName"
-
-    echo "Activating conda environment: $envName"
-    conda create -n "$envName" python=3.12 -y -c defaults --override-channels  # 解決遠端容器打包 linux cli 比 本地 wsl 大的問題
-    conda activate "$envName"
-
-    export PYTHONIOENCODING=utf-8
-
-    requirementsFile="$parentDir/REQUIREMENTS.txt"
-
-    if [ "$OS" = "linux" ]; then
-        cp "$requirementsFile" "$requirementsFile.bak"
-        grep -vi -e "pyinstaller" "$requirementsFile" > "$requirementsFile.tmp"
-        sed -ie "s/wxPython.*//g" "$requirementsFile.tmp"
-        mv "$requirementsFile.tmp" "$requirementsFile"
-    fi
-
-    python3 -m pip install -r "$requirementsFile"
-    # Used only for DistUtil.py not bundled in final executable.
-    python3 -m pip install conda-pack setuptools wheel pip
-
-    if [ "$OS" = "linux" ]; then
-        mv "$requirementsFile.bak" "$requirementsFile"
-    fi
-
-    createWheel # FileShare
-
-    rm -f "$envName.tar.gz"
-    # conda pack -n "$envName" -o "$envName.tar.gz" --ignore-missing-files 交接時 因 Woody 的環境需要加 conda-pack，而學姊那邊不用
-    conda-pack -n "$envName" -o "$envName.tar.gz" --ignore-missing-files
-
-    mkdir -p "$envName"
-    tar -xzf "$envName.tar.gz" -C "$envName"
-
-    echo "Clean python environment"
-    python ./dist/DistUtils.py pyapp clean --target-dir "$envName"
-
-    cd $envName
-
-    if [ "$OS" = "darwin" ]; then
-        python3 -m compileall --invalidation-mode=unchecked-hash -b -q lib  || true
-    elif [ "$TARGET" = "manyLinux" ]; then
-        cd ..
-        cp "$currentDir/CLI/linux/RemoveSym.py" "$parentDir/"
-        python RemoveSym.py "$envName"
-        cd "$envName"
-        python3 -m compileall --invalidation-mode=unchecked-hash -b -q lib
-    else
-        python3 -m compileall --invalidation-mode=unchecked-hash -b -q lib
-    fi
-
-    find . -type f -name "*.py" -exec rm -f {} +
-    mv bin/python3.12 bin/ffl
-
-    if [ "$OS" = "darwin" ] && [ "$platform" = "x86_64" ]; then
-        tarGzName="ffl_python_x86_64.tar.gz"
-    else
-        tarGzName="ffl_python.tar.gz"
-    fi
-
-    tar -czf "../$tarGzName" . 
-
-    cd ..
-    cp "$tarGzName" "$parentDir/pyapp_$OS/"
-
-    unset CONDA_SUBDIR
-}
-
-copyServerStatic() {
-
-    echo "Copy server static folders (js, client, css, locales) to FileShare/static"
-    serverStaticDir="$parentDir/../FileShareServer/static"
-    targetStaticDir="$parentDir/static"
-
-    if [ -d "$serverStaticDir" ]; then
-        for folder in js client css locales; do
-            if [ -d "$serverStaticDir/$folder" ]; then
-                echo "Copying server static folder: $folder"
-                cp -r "$serverStaticDir/$folder" "$targetStaticDir/"
-            else
-                echo "Warning: Server static folder not found: $serverStaticDir/$folder"
-            fi
-        done
-    else
-        echo "Warning: Server static directory not found: $serverStaticDir"
-    fi
-
-}
-
-createApp() {
-    local platform="${1:-native}"
-    cd pyapp_$OS
-
-    cargo clean
-    echo "$wheelFile"
-
-    export PYAPP_PROJECT_PATH="./$wheelFile"
-    export PYAPP_SKIP_INSTALL='1'
-    export PYAPP_DISTRIBUTION_SITE_PACKAGES_PATH='./lib/python3.12/site-packages'
-    export PYAPP_DISTRIBUTION_PATH='./ffl_python.tar.gz'
-    export PYAPP_DISTRIBUTION_PYTHON_PATH='./bin/ffl'
-    export PYAPP_DISTRIBUTION_EMBED='1'
-    export PYAPP_FULL_ISOLATION='1'
-    export PYAPP_PROJECT_NAME='ffl'
-    export PYAPP_EXEC_SPEC='FileShare.FFL:main'
-    export PYAPP_PASS_LOCATION='1'
-
-    if [ "$OS" = "darwin" ] && [ "$platform" = "x86_64" ]; then
-        export PYAPP_DISTRIBUTION_PATH='./ffl_python_x86_64.tar.gz'
-        rustup target add x86_64-apple-darwin
-        cargo build --target=x86_64-apple-darwin --release
-        cp "target/x86_64-apple-darwin/release/pyapp" \
-        "../dist/CLI/$OS/ffl_x86_64"
-        chmod +x ../dist/CLI/$OS/ffl_x86_64
-    else
-        export PYAPP_DISTRIBUTION_PATH='./ffl_python.tar.gz'
-        if [ "$OS" = "darwin" ]; then
-            rustup target add aarch64-apple-darwin
-            cargo build --target=aarch64-apple-darwin --release
-            cp "target/aarch64-apple-darwin/release/pyapp" \
-            "../dist/CLI/$OS/ffl_aarch64"
-            chmod +x ../dist/CLI/$OS/ffl_aarch64
-        else
-            rustup target add x86_64-unknown-linux-musl
-            cargo build --target=x86_64-unknown-linux-musl --release
-            cp "target/x86_64-unknown-linux-musl/release/pyapp" "../dist/CLI/$OS/ffl"
-        fi
-    fi
-
-    cd ..
-}
-
-cleanEnvironment() {
-    rm -rf ffl_python_temp
-    rm -rf pyapp_$OS
-    rm -f ffl_python_temp.tar.gz
-    rm -f ffl_python_temp_x86_64.tar.gz
-    rm -f ffl_python.tar.gz
-    rm -f ffl_python_x86_64.tar.gz
-
-    conda deactivate
-
-    echo "✅ Build complete: dist/CLI/$OS/ffl"
-}
-
-
-step "START build OS=$OS TARGET=${TARGET:-none}"
-
-step "Download pyapp"
-downloadPyapp
-
-if [ "$OS" = "darwin" ]; then
-
-    step "Copy server static"
-    copyServerStatic
-
-    step "Create Python env (darwin arm64)"
-    createPythonTarGz "aarch"
-
-    step "Build app (darwin arm64)"
-    createApp "aarch"
-
-    step "Create Python env (darwin x86_64)"
-    createPythonTarGz "x86_64"
-
-    step "Build app (darwin x86_64)"
-    createApp "x86_64"
-
-    step "Cleanup"
-    cleanEnvironment
-
-elif [ "$OS" = "linux" ]; then
-
-    step "Copy server static"
-    copyServerStatic
-
-    step "Create Conda env (linux${TARGET:+ / $TARGET})"
-    createPythonTarGz "x86_64"
-
-    step "Build app (linux)"
-    createApp "x86_64"
-
-    step "Cleanup"
-    cleanEnvironment
-
-else
-    echo "❌ Unknown OS: $OS"
-    echo "Usage:"
-    echo "  BuildCLI.sh darwin"
-    echo "  BuildCLI.sh linux"
-    echo "  BuildCLI.sh linux manyLinux"
+        ;;
+esac
+if [ -n "$TARGET" ] && { [ "$OS" != linux ] || [ "$TARGET" != manyLinux ]; }; then
+    echo "Unsupported build target: $TARGET" >&2
     exit 1
 fi
 
+if ! command -v conda >/dev/null 2>&1; then
+    source "${CONDA_BASE:-$HOME/miniconda3}/etc/profile.d/conda.sh"
+fi
+eval "$(conda shell.bash hook)"
+command -v rustup >/dev/null
+command -v cargo >/dev/null
 
+workDir="$(mktemp -d "${TMPDIR:-/tmp}/ffl-build.XXXXXXXX")"
+pyappDir="$workDir/pyapp"
+envPrefix=""
+cleanup() {
+    if [ -n "$envPrefix" ] && [ "${CONDA_PREFIX:-}" = "$envPrefix" ]; then
+        conda deactivate || true
+    fi
+    rm -rf -- "$workDir"
+}
+trap cleanup EXIT
 
+# Keep the release build's existing optimized runtime for full-source builds.
+# Public builds retain the complete runtime and do not depend on private addons.
+legacyTrim=0
+if [ -f "$rootDir/addons/Features.py" ]; then
+    legacyTrim=1
+fi
 
+echo "Download PyApp"
+curl -fL https://github.com/ofek/pyapp/releases/latest/download/source.tar.gz -o "$workDir/pyapp.tar.gz"
+mkdir -p "$pyappDir"
+tar -xzf "$workDir/pyapp.tar.gz" --strip-components=1 -C "$pyappDir"
 
+buildTarget() {
+    local arch="$1" subdir="$2" rustTarget="$3" output="$4"
+    local wheelDir="$workDir/wheels-$arch" runtime="$workDir/runtime-$arch"
+    local archive="$workDir/runtime-$arch.tar.gz"
+    local requirementsFile="$rootDir/requirements.txt"
+
+    # Also accept the full-source tree's historical requirements filename.
+    if [ ! -f "$requirementsFile" ]; then
+        requirementsFile="$rootDir/REQUIREMENTS.txt"
+    fi
+    if [ "$OS" = linux ]; then
+        local filtered="$workDir/requirements-linux.txt"
+        awk 'tolower($0) !~ /pyinstaller|wxpython/' "$requirementsFile" > "$filtered"
+        requirementsFile="$filtered"
+    fi
+
+    echo "Create Python environment ($arch)"
+    envPrefix="$workDir/env-$arch"
+    CONDA_SUBDIR="$subdir" conda create -p "$envPrefix" python=3.12 -y -c defaults --override-channels
+    conda activate "$envPrefix"
+    cd "$rootDir"
+    python -m pip install -r "$requirementsFile"
+    python -m pip install conda-pack 'setuptools<81' wheel
+
+    echo "Build and install wheel ($arch)"
+    mkdir -p "$wheelDir"
+    python "$currentDir/CLI/BuildWheel.py" --output-dir "$wheelDir"
+    local wheels=("$wheelDir"/ffl*.whl)
+    if [ "${#wheels[@]}" -ne 1 ] || [ ! -f "${wheels[0]}" ]; then
+        echo "Expected exactly one FFL wheel." >&2
+        exit 1
+    fi
+    local wheelFile="$(basename "${wheels[0]}")"
+    python -m pip install --no-deps --force-reinstall --no-warn-script-location "${wheels[0]}"
+    cp "${wheels[0]}" "$pyappDir/$wheelFile"
+
+    echo "Pack Python runtime ($arch)"
+    conda-pack -p "$envPrefix" -o "$archive" --ignore-missing-files
+    mkdir -p "$runtime"
+    tar -xzf "$archive" -C "$runtime"
+
+    if [ "$TARGET" = manyLinux ]; then
+        python "$currentDir/CLI/linux/RemoveSym.py" "$runtime"
+    fi
+    if [ "$legacyTrim" = 1 ]; then
+        python "$currentDir/DistUtils.py" pyapp clean --target-dir "$runtime"
+        python -m compileall --invalidation-mode=unchecked-hash -b -q "$runtime/lib"
+        find "$runtime" -type f -name "*.py" -delete
+        mv "$runtime/bin/python3.12" "$runtime/bin/ffl"
+    else
+        # Retain the original interpreter and its symlinks for the public build.
+        rm -f "$runtime/bin/ffl"
+        cp -p "$runtime/bin/python3.12" "$runtime/bin/ffl"
+    fi
+    tar -czf "$pyappDir/ffl_python.tar.gz" -C "$runtime" .
+
+    conda deactivate
+    echo "Build PyApp ($rustTarget)"
+    cd "$pyappDir"
+    export PYAPP_PROJECT_PATH="./$wheelFile"
+    export PYAPP_SKIP_INSTALL=1
+    export PYAPP_DISTRIBUTION_SITE_PACKAGES_PATH='./lib/python3.12/site-packages'
+    export PYAPP_DISTRIBUTION_PATH='./ffl_python.tar.gz'
+    export PYAPP_DISTRIBUTION_PYTHON_PATH='./bin/ffl'
+    export PYAPP_DISTRIBUTION_EMBED=1
+    export PYAPP_FULL_ISOLATION=1
+    export PYAPP_PROJECT_NAME=ffl
+    export PYAPP_EXEC_SPEC='FileShare.FFL:main'
+    export PYAPP_PASS_LOCATION=1
+    rustup target add "$rustTarget"
+    cargo clean
+    cargo build --target="$rustTarget" --release
+    cp "target/$rustTarget/release/pyapp" "$output"
+    chmod +x "$output"
+    echo "Build complete: $output"
+}
+
+if [ "$OS" = darwin ]; then
+    buildTarget arm64 osx-arm64 aarch64-apple-darwin "$currentDir/CLI/darwin/ffl_aarch64"
+    buildTarget x86_64 osx-64 x86_64-apple-darwin "$currentDir/CLI/darwin/ffl_x86_64"
+else
+    buildTarget x86_64 linux-64 x86_64-unknown-linux-musl "$currentDir/CLI/linux/ffl"
+fi

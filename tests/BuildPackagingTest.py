@@ -1,0 +1,94 @@
+#!/usr/bin/env python
+# SPDX-License-Identifier: Apache-2.0
+
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+import zipfile
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class BuildPackagingTest(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(prefix="ffl-build-test-")
+        self.addCleanup(self.temp.cleanup)
+        self.workspace = Path(self.temp.name)
+        self.checkout = self.workspace / "arbitrary checkout"
+        files = {
+            "FFL.py": "def main(): pass\n",
+            "bases/__init__.py": "",
+            "bases/Kernel.py": "PUBLIC_VERSION = '1.2.3'\n",
+            "addons/__init__.py": "addons = []\n",
+            "static/js/example.js": "/* example */\n",
+            "locales/en/LC_MESSAGES/messages.po": "# example\n",
+        }
+        for name, content in files.items():
+            path = self.checkout / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(content, encoding="utf-8")
+        for name in ("CLI/Setup.py", "CLI/BuildWheel.py", "DistUtils.py"):
+            path = self.checkout / "dist" / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(ROOT / "dist" / name, path)
+
+    def runPython(self, *args, check=True):
+        return subprocess.run(
+            [sys.executable, *map(str, args)], cwd=self.workspace,
+            check=check, capture_output=True, text=True,
+        )
+
+    def testPublicWheelFromArbitraryCheckout(self):
+        unrelated = self.workspace / "dist" / "keep.txt"
+        unrelated.parent.mkdir()
+        unrelated.write_text("keep", encoding="utf-8")
+        output = self.workspace / "wheels"
+        self.runPython(self.checkout / "dist/CLI/BuildWheel.py", "--output-dir", output)
+        wheels = list(output.glob("ffl*.whl"))
+        self.assertEqual(len(wheels), 1)
+        with zipfile.ZipFile(wheels[0]) as archive:
+            names = set(archive.namelist())
+            self.assertTrue({
+                "FileShare/__init__.py", "FileShare/FFL.py",
+                "FileShare/bases/Kernel.py", "FileShare/addons/__init__.py",
+                "FileShare/static/js/example.js",
+                "FileShare/locales/en/LC_MESSAGES/messages.po",
+            }.issubset(names))
+            entry = next(name for name in names if name.endswith("/entry_points.txt"))
+            self.assertIn(b"ffl = FileShare.FFL:main", archive.read(entry))
+        self.assertEqual(unrelated.read_text(encoding="utf-8"), "keep")
+        self.assertFalse((self.checkout / "__init__.py").exists())
+        self.assertFalse((self.workspace / "Setup.py").exists())
+
+    def testPublicRuntimeCommandsWithoutFeaturesAddon(self):
+        runtime = self.workspace / "runtime"
+        # Windows normally copies an entire Conda environment. Test this path
+        # with a small mock environment rather than copying the test interpreter.
+        code = (
+            "import runpy, sys; "
+            "sys.prefix = sys.argv[1]; "
+            "sys.argv = sys.argv[2:]; "
+            "runpy.run_path(sys.argv[0], run_name='__main__')"
+        )
+        source = self.workspace / "environment"
+        source.mkdir()
+        if sys.platform == "win32":
+            (source / "keep.txt").write_text("keep", encoding="utf-8")
+        else:
+            runtime.mkdir()
+            (runtime / "keep.txt").write_text("keep", encoding="utf-8")
+        self.runPython("-c", code, source, self.checkout / "dist/DistUtils.py",
+                       "pyapp", "clean", "--target-dir", runtime, "--keep-runtime")
+        self.assertEqual((runtime / "keep.txt").read_text(encoding="utf-8"), "keep")
+        self.runPython(self.checkout / "dist/DistUtils.py", "pyapp", "compress", runtime)
+        with zipfile.ZipFile(self.workspace / "ffl_python.zip") as archive:
+            self.assertEqual(archive.read("keep.txt"), b"keep")
+        self.assertFalse(runtime.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()
