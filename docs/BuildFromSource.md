@@ -4,6 +4,8 @@ Build FastFileLink from the public source checkout using Conda (Python 3.12), Ru
 
 Use a dedicated build environment and keep network access to GitHub, Conda, PyPI, and crates.io available during the build.
 
+Both build scripts accept `REQUIREMENTS.txt` and `requirements.txt` on case-sensitive and case-insensitive filesystems, including WSL. If both names exist, `REQUIREMENTS.txt` takes precedence. The original dependency file is preserved.
+
 ## Linux (x86_64)
 
 Install Conda, Rust, a C compiler, musl development tools (including `musl-gcc`), curl, and tar. Initialize Conda for Bash or set `CONDA_BASE` to its installation directory.

@@ -31,7 +31,7 @@ class BuildPackagingTest(unittest.TestCase):
             path = self.checkout / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(content, encoding="utf-8")
-        for name in ("CLI/Setup.py", "CLI/BuildWheel.py", "DistUtils.py"):
+        for name in ("CLI/Setup.py", "CLI/BuildWheel.py", "CLI/Requirements.py", "DistUtils.py"):
             path = self.checkout / "dist" / name
             path.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(ROOT / "dist" / name, path)
@@ -41,6 +41,37 @@ class BuildPackagingTest(unittest.TestCase):
             [sys.executable, *map(str, args)], cwd=self.workspace,
             check=check, capture_output=True, text=True,
         )
+
+    def testRequirementsFilenameVariants(self):
+        resolver = self.checkout / "dist/CLI/Requirements.py"
+        for name in ("requirements.txt", "REQUIREMENTS.txt"):
+            with self.subTest(name=name):
+                path = self.checkout / name
+                path.write_text("example-dependency\n", encoding="utf-8")
+                try:
+                    result = self.runPython(resolver, self.checkout)
+                    self.assertEqual(result.stdout.strip(), name)
+                finally:
+                    path.unlink()
+
+    def testRequirementsMissing(self):
+        result = self.runPython(self.checkout / "dist/CLI/Requirements.py",
+                                self.checkout, check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Neither REQUIREMENTS.txt nor requirements.txt", result.stderr)
+        self.assertEqual(result.stdout, "")
+
+    def testRequirementsPrecedenceOnCaseSensitiveFilesystem(self):
+        lower = self.checkout / "requirements.txt"
+        upper = self.checkout / "REQUIREMENTS.txt"
+        lower.write_text("public\n", encoding="utf-8")
+        if upper.exists():
+            self.skipTest("Case-insensitive filesystem")
+        upper.write_text("full-source\n", encoding="utf-8")
+        result = self.runPython(self.checkout / "dist/CLI/Requirements.py", self.checkout)
+        self.assertEqual(result.stdout.strip(), "REQUIREMENTS.txt")
+        self.assertEqual(lower.read_text(encoding="utf-8"), "public\n")
+        self.assertEqual(upper.read_text(encoding="utf-8"), "full-source\n")
 
     def testPublicWheelFromArbitraryCheckout(self):
         unrelated = self.workspace / "dist" / "keep.txt"

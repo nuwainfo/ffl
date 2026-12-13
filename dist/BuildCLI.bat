@@ -24,7 +24,11 @@ set "trimArg=--keep-runtime"
 if exist "%rootDir%\addons\Features.py" set "trimArg="
 
 echo Install dependencies
-python -m pip install -r "%rootDir%\requirements.txt" || goto :failed
+set "requirementsName="
+for /f "delims=" %%I in ('python "%distDir%CLI\Requirements.py" "%rootDir%"') do set "requirementsName=%%I"
+if not defined requirementsName goto :failed
+echo Using %requirementsName%
+python -m pip install -r "%rootDir%\%requirementsName%" || goto :failed
 python -m pip install "setuptools<81" wheel || goto :failed
 
 echo Download PyApp

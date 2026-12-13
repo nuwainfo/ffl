@@ -66,23 +66,21 @@ buildTarget() {
     local arch="$1" subdir="$2" rustTarget="$3" output="$4"
     local wheelDir="$workDir/wheels-$arch" runtime="$workDir/runtime-$arch"
     local archive="$workDir/runtime-$arch.tar.gz"
-    local requirementsFile="$rootDir/requirements.txt"
-
-    # Also accept the full-source tree's historical requirements filename.
-    if [ ! -f "$requirementsFile" ]; then
-        requirementsFile="$rootDir/REQUIREMENTS.txt"
-    fi
-    if [ "$OS" = linux ]; then
-        local filtered="$workDir/requirements-linux.txt"
-        awk 'tolower($0) !~ /pyinstaller|wxpython/' "$requirementsFile" > "$filtered"
-        requirementsFile="$filtered"
-    fi
+    local requirementsName requirementsFile
 
     echo "Create Python environment ($arch)"
     envPrefix="$workDir/env-$arch"
     CONDA_SUBDIR="$subdir" conda create -p "$envPrefix" python=3.12 -y -c defaults --override-channels
     conda activate "$envPrefix"
     cd "$rootDir"
+    requirementsName="$(python "$currentDir/CLI/Requirements.py" "$rootDir")"
+    requirementsFile="$rootDir/$requirementsName"
+    echo "Using $requirementsName"
+    if [ "$OS" = linux ]; then
+        local filtered="$workDir/requirements-linux.txt"
+        awk 'tolower($0) !~ /pyinstaller|wxpython/' "$requirementsFile" > "$filtered"
+        requirementsFile="$filtered"
+    fi
     python -m pip install -r "$requirementsFile"
     python -m pip install conda-pack 'setuptools<81' wheel
 
