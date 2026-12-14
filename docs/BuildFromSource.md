@@ -4,9 +4,9 @@ Build FastFileLink from the public source checkout using Conda (Python 3.12), Ru
 
 Use a dedicated build environment and keep network access to GitHub, Conda, PyPI, and crates.io available during the build.
 
-The existing `BuildCLI.sh` and `BuildCLI.bat` entry points select the public build when the Features addon is absent. Public builds use a separate workspace and the checked-in public assets. The full-source release workflow continues to use the original build steps and environment.
+The same build scripts support both source editions. When the Features addon is absent, they stage the wheel in an isolated workspace, retain the complete Python runtime, and use the checked-in web assets. The full-source build retains its existing environment and runtime trimming.
 
-Both public build scripts accept `REQUIREMENTS.txt` and `requirements.txt`, including on WSL. The uppercase filename takes precedence. The full-source Bash build also accepts either filename; the full-source Windows build continues to use the caller's prepared Conda environment.
+Both `REQUIREMENTS.txt` and `requirements.txt` are supported, including on WSL; uppercase takes precedence. On Windows, the full-source build uses the caller's prepared Conda environment, while the public build installs its dependencies into the selected environment.
 
 ## Linux (x86_64)
 
@@ -36,7 +36,7 @@ Outputs: `dist/CLI/darwin/ffl_aarch64` and `dist/CLI/darwin/ffl_x86_64`.
 
 ## Windows (x64)
 
-Install Conda, Rust with the MSVC toolchain, and Visual Studio C++ Build Tools. Run these commands in a Conda-enabled Command Prompt:
+Install Conda, Rust with the MSVC toolchain, Visual Studio C++ Build Tools, and 7-Zip (with `7z` available on PATH). Run these commands in a Conda-enabled Command Prompt:
 
 ```bat
 git clone https://github.com/nuwainfo/ffl.git
@@ -56,6 +56,6 @@ With Python, setuptools and wheel installed:
 python -m unittest tests.BuildPackagingTest
 ```
 
-The regression tests exercise requirements filename selection, public/full-source build dispatch, wheel packaging from an arbitrary checkout directory, isolation from neighboring files, and runtime preparation without commercial addons. For each native target, run the generated executable's `--help` and `--version`, then perform a LAN share/download and verify the downloaded bytes.
+The regression tests exercise requirements filename selection, the shared build entry points, wheel packaging from an arbitrary checkout directory, isolation from neighboring files, and runtime preparation without commercial addons. For each native target, run the generated executable's `--help` and `--version`, then perform a LAN share/download and verify the downloaded bytes.
 
 The APE executable (`ffl.com` / `fflo.com`) uses a separate Cosmopolitan build toolchain.

@@ -74,80 +74,37 @@ class BuildPackagingTest(unittest.TestCase):
         self.assertEqual(lower.read_text(encoding="utf-8"), "public\n")
         self.assertEqual(upper.read_text(encoding="utf-8"), "full-source\n")
 
-    def testShellPublicDispatchAndArguments(self):
+    def testShellSharedDownloadStep(self):
         if sys.platform == "win32" or shutil.which("bash") is None:
             self.skipTest("Bash required")
         dist = self.checkout / "dist"
         shutil.copy2(ROOT / "dist/BuildCLI.sh", dist / "BuildCLI.sh")
-        # Probe dispatch without starting Conda, downloading or compiling.
-        (dist / "BuildPublicCLI.sh").write_text(
-            '#!/bin/bash\nprintf "%s\\n" "$@"\nexit 23\n', encoding="utf-8"
-        )
-        result = subprocess.run(
-            ["bash", str(dist / "BuildCLI.sh"), "linux", "manyLinux"],
-            cwd=self.workspace, capture_output=True, text=True,
-        )
-        self.assertEqual(result.returncode, 23)
-        self.assertEqual(result.stdout.splitlines(), ["linux", "manyLinux"])
-
-    def testShellFullSourceDispatch(self):
-        if sys.platform == "win32" or shutil.which("bash") is None:
-            self.skipTest("Bash required")
-        dist = self.checkout / "dist"
-        shutil.copy2(ROOT / "dist/BuildCLI.sh", dist / "BuildCLI.sh")
-        (self.checkout / "addons/Features.py").touch()
-        (dist / "BuildPublicCLI.sh").write_text("exit 23\n", encoding="utf-8")
         tools = self.workspace / "tools"
         tools.mkdir()
         curl = tools / "curl"
-        curl.write_text("#!/bin/bash\necho original-download-step\nexit 37\n",
+        curl.write_text("#!/bin/bash\necho shared-download-step\nexit 37\n",
                         encoding="utf-8")
         curl.chmod(0o755)
         env = {**os.environ, "HOME": str(self.workspace),
                "PATH": str(tools) + os.pathsep + os.environ["PATH"]}
-        result = subprocess.run(
-            ["bash", str(dist / "BuildCLI.sh"), "linux", "manyLinux"],
-            cwd=dist, capture_output=True, text=True, env=env,
-        )
-        self.assertEqual(result.returncode, 37)
-        self.assertIn("original-download-step", result.stdout)
+        for fullSource in (False, True):
+            with self.subTest(fullSource=fullSource):
+                if fullSource:
+                    (self.checkout / "addons/Features.py").touch()
+                result = subprocess.run(
+                    ["bash", str(dist / "BuildCLI.sh"), "linux", "manyLinux"],
+                    cwd=dist, capture_output=True, text=True, env=env,
+                )
+                self.assertEqual(result.returncode, 37)
+                self.assertIn("shared-download-step", result.stdout)
 
-    def testWindowsPublicDispatchAndArguments(self):
-        if sys.platform != "win32":
-            self.skipTest("Windows CMD required")
-        dist = self.checkout / "dist"
-        shutil.copy2(ROOT / "dist/BuildCLI.bat", dist / "BuildCLI.bat")
-        (dist / "BuildPublicCLI.bat").write_text(
-            '@echo off\necho %~1\nexit /b 23\n', encoding="utf-8"
-        )
-        result = subprocess.run(
-            [os.environ.get("COMSPEC", "cmd.exe"), "/d", "/c",
-             "BuildCLI.bat", "ffl_build"],
-            cwd=dist, capture_output=True, text=True,
-        )
-        self.assertEqual(result.returncode, 23)
-        self.assertEqual(result.stdout.strip(), "ffl_build")
-
-    def testWindowsFullSourceDispatch(self):
-        if sys.platform != "win32":
-            self.skipTest("Windows CMD required")
-        dist = self.checkout / "dist"
-        shutil.copy2(ROOT / "dist/BuildCLI.bat", dist / "BuildCLI.bat")
-        (self.checkout / "addons/Features.py").touch()
-        (dist / "BuildPublicCLI.bat").write_text("exit /b 23\n", encoding="utf-8")
-        tools = self.workspace / "tools"
-        tools.mkdir()
-        (tools / "conda.bat").write_text(
-            "@echo off\necho original-conda %*\nexit 37\n", encoding="utf-8"
-        )
-        env = {**os.environ, "PATH": str(tools) + os.pathsep + os.environ["PATH"]}
-        result = subprocess.run(
-            [os.environ.get("COMSPEC", "cmd.exe"), "/d", "/c",
-             "BuildCLI.bat", "ffl_build"],
-            cwd=dist, capture_output=True, text=True, env=env,
-        )
-        self.assertEqual(result.returncode, 37)
-        self.assertIn("original-conda activate ffl_build", result.stdout)
+    def testNoSeparatePublicBuildScripts(self):
+        for suffix in ("sh", "bat"):
+            self.assertFalse((ROOT / f"dist/BuildPublicCLI.{suffix}").exists())
+            script = (ROOT / f"dist/BuildCLI.{suffix}").read_text(encoding="utf-8")
+            self.assertNotIn("BuildPublicCLI", script)
+            self.assertIn("FileShare.FFL:main", script)
+            self.assertIn("cargo build", script)
 
     def testPublicWheelFromArbitraryCheckout(self):
         unrelated = self.workspace / "dist" / "keep.txt"
