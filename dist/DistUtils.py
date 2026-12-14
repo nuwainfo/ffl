@@ -440,6 +440,7 @@ def cleanPyappEnv(targetDir: str = None, keepRuntime: bool = False):
         envRoot = Path(sys.prefix).resolve()
         targetDir = (Path(targetDir).resolve() if targetDir else
                      Path(os.getcwd()) / (envRoot.name + "_copy"))
+                     
         if targetDir == envRoot or envRoot in targetDir.parents:
             raise ValueError("Runtime copy must be outside the source environment")
 
@@ -547,6 +548,7 @@ class CLIHandler:
         else:
             if self.writer is None:
                 raise RuntimeError("Writing feature payloads requires the Features addon")
+                
             enableCompression = not args.noCompress
             self.writer.writePayload(
                 inputPath=args.input,
@@ -562,6 +564,7 @@ class CLIHandler:
         """Handle read command from CLI"""
         if self.reader is None:
             raise RuntimeError("Reading feature payloads requires the Features addon")
+            
         payload = self.reader.readPayload(
             inputPath=args.input, sectionName=args.section, secret=args.secret, outputPath=args.output
         )
