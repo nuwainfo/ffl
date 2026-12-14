@@ -18,6 +18,7 @@ set parentDir=%CD%\..\..
 set "pyappDir=%currentDir%\pyapp"
 if "%publicBuild%"=="0" goto :downloadPyapp
 
+python -c "import sys, platform; assert sys.version_info[:2] == (3,12) and platform.machine().upper() == 'AMD64', 'Python 3.12 x64 required'" || exit /b 1
 set "workDir=%TEMP%\ffl-build-%RANDOM%-%RANDOM%"
 if exist "%workDir%" exit /b 1
 mkdir "%workDir%" || exit /b 1
@@ -173,7 +174,7 @@ if exist "%pyappDir%\target\release\pyapp.exe" (
     )
 ) else (
     echo "pyapp.exe not found, abort"
-    exit /b 1
+    goto :failed
 )
 
 if exist "%currentDir%\dist\CLI\windows\ffl.exe" del /f /q "%currentDir%\dist\CLI\windows\ffl.exe"
