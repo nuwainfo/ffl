@@ -1,4 +1,11 @@
 @echo off
+rem Preserve the established full-source release build.
+if exist "%~dp0..\addons\Features.py" goto :fullBuild
+if exist "%~dp0..\addons\Features\__init__.py" goto :fullBuild
+call "%~dp0BuildPublicCLI.bat" %*
+exit /b %errorlevel%
+
+:fullBuild
 
 call conda activate %1
 set PYTHONIOENCODING=utf-8

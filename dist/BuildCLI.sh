@@ -1,4 +1,10 @@
 #!/bin/bash
+# The full-source release build keeps its established workflow.
+scriptDir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+if [ ! -f "$scriptDir/../addons/Features.py" ] && [ ! -f "$scriptDir/../addons/Features/__init__.py" ]; then
+    exec bash "$scriptDir/BuildPublicCLI.sh" "$@"
+fi
+
 OS=$1
 TARGET=$2
 set -e
@@ -106,6 +112,9 @@ createPythonTarGz() {
     export PYTHONIOENCODING=utf-8
 
     requirementsFile="$parentDir/REQUIREMENTS.txt"
+    if [ ! -f "$requirementsFile" ]; then
+        requirementsFile="$parentDir/requirements.txt"
+    fi
 
     if [ "$OS" = "linux" ]; then
         cp "$requirementsFile" "$requirementsFile.bak"
