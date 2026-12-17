@@ -133,16 +133,35 @@ curl.exe "https://github.com/nuwainfo/ffl/releases/latest/download/ffl.com" -o "
 
 ### Option 3: Build from source
 
-To run the open-source CLI from a checkout (Python **3.12**; native transport wheels depend on your platform):
+To build the open-source CLI from source, install **Conda** and the **Rust toolchain** (`rustup` and `cargo`), plus 7-Zip on Windows (with `7z` available on your PATH).
 
 ```bash
-conda create -n ffl python=3.12
-conda activate ffl
-pip install -r requirements.txt
-python FFL.py --help
+git clone https://github.com/nuwainfo/ffl.git
+cd ffl
 ```
 
-Native packaging scripts (`dist/BuildCLI.sh` and `dist/BuildCLI.bat`) require the maintainer's `FileShare` directory layout and build tooling. For a ready-to-run open-source APE build, download `fflo.com` from the releases.
+**Linux / macOS**
+
+```bash
+cd dist
+
+# Linux (x86_64)
+bash BuildCLI.sh linux
+
+# macOS (Apple Silicon and Intel builds)
+bash BuildCLI.sh darwin
+```
+
+**Windows (x86_64, Anaconda Prompt)**
+
+```bat
+conda create -n ffl python=3.12
+conda activate ffl
+cd dist
+.\BuildCLI.bat ffl
+```
+
+The build scripts install the required Python dependencies and produce native executables under `dist/CLI/linux/`, `dist/CLI/darwin/`, or `dist/CLI/windows/`, respectively. For a ready-to-run open-source APE build, download `fflo.com` from the releases.
 
 ### 🔐 Verifying Integrity (Optional)
 
@@ -831,6 +850,8 @@ Sending large files purely through tunnels isn't ideal. For example, a database 
 
 If we can use **WebRTC** to stream files directly between peers, that's much better, especially because browsers can talk WebRTC natively.
 
+Since [v4.2.0](https://github.com/nuwainfo/ffl/releases/tag/v4.2.0), FastFileLink also supports direct native P2P over TCP or UDP/QUIC through `ffl-p2p`. The goal is MASV-like high-speed delivery when both endpoints run native clients; in our own testing, this direct path has even outperformed Iroh and Tailscale in some scenarios.
+
 Another motivation: this tool is genuinely useful day-to-day, especially when you need to send tens or hundreds of gigabytes (see blog: [*How FastFileLink Was Born*](https://fastfilelink.com/static/blog/how_fastfilelink_was_born.html#how_fastfilelink_was_born)).  
 But real life is messy: sometimes the other side cannot be online at the same time as you. In that case, the **temporary upload to server** feature becomes necessary (see blog: [*How Do You Send a 50GB Holiday Photo Album?*](https://fastfilelink.com/static/blog/how-to-send-50gb-holiday-photos.html#how-to-send-50gb-holiday-photos)).
 Traditional cloud drives like Google Drive aren't ideal here, since they require long-term storage plans for what is often just a one-time transfer.
@@ -885,10 +906,8 @@ Either way, I'll keep maintaining and improving `ffl`. 💙
 
 FastFileLink has gone through many iterations and stands on the shoulders of a lot of great work. Special thanks to:
 
-- [aiortc](https://github.com/aiortc/aiortc)  
 - [Cosmopolitan Libc](https://github.com/jart/cosmopolitan)  
 - [superconfigure](https://github.com/ahgamut/superconfigure)  
-- [python-mbedtls](https://github.com/Synss/python-mbedtls)  
 - [bore](https://github.com/ekzhang/bore)
 
 ...and everyone who has tested the tool, reported bugs, suggested improvements, or simply used it in creative ways. 🙏  
