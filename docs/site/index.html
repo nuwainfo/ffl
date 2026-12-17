@@ -7,15 +7,15 @@
     <meta name="theme-color" content="#0f1328" media="(prefers-color-scheme: dark)" />
     <meta
       name="description"
-      content="Turn a file, folder, or stream into a link. A person opens it in a browser; an agent fetches it with the CLI or MCP. Native TCP/QUIC P2P, WebRTC, and relay fallback. No cloud-storage upload required."
+      content="The portable data delivery layer for humans, applications, and AI agents. Turn files, folders, and streams into links with native TCP/QUIC P2P, WebRTC, and HTTP(S) relay fallback. No cloud-storage upload required."
     />
-    <meta property="og:title" content="ffl — Transfer for humans and agents" />
+    <meta property="og:title" content="FastFileLink — The Portable Data Delivery Layer" />
     <meta
       property="og:description"
-      content="One link. A person opens it in a browser, an agent fetches it and keeps working. The bytes go from your machine to theirs."
+      content="For Humans, Applications, and AI Agents. One transfer engine turns files, folders, and streams into links without a required cloud-storage upload."
     />
     <meta property="og:type" content="website" />
-    <title>ffl — Transfer for humans and agents</title>
+    <title>FastFileLink — The Portable Data Delivery Layer</title>
     <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
     <script>
       // Apply a saved theme before first paint.
@@ -33,12 +33,12 @@
 
     <div class="masthead">
     <header class="header wrap">
-      <a class="brand" href="#top" aria-label="ffl, FastFileLink CLI">ffl</a>
+      <a class="brand" href="#top" aria-label="ffl, FastFileLink">ffl</a>
       <nav aria-label="Main" data-i18n-aria="navLabel">
         <a href="#handoffs" data-i18n="navHandoffs">Handoffs</a>
         <a href="#routes" data-i18n="navRoutes">Routes</a>
         <a href="#agents" data-i18n="navAgents">Agents</a>
-        <a class="ext" href="https://github.com/nuwainfo/ffl/wiki" data-i18n="navDocs">Docs</a>
+        <a class="ext" href="https://github.com/nuwainfo/ffl#readme" data-i18n="navDocs">Docs</a>
       </nav>
       <div class="header-tools">
         <details class="accent-picker">
@@ -71,11 +71,10 @@
     <main id="main">
       <section class="hero" id="top" aria-labelledby="hero-title">
         <div class="hero-top"><div class="wrap">
-        <h1 id="hero-title" data-i18n="heroTitle">Transfer for humans and agents.</h1>
+        <h1 id="hero-title" data-i18n="heroTitle">The Portable Data Delivery Layer</h1>
         <div class="hero-row">
           <p class="lede" data-i18n="heroDesc">
-            Turn a file, folder, or stream into a link. A person opens it in a browser. An agent fetches it and keeps
-            working. The bytes go from your machine to theirs, not through a cloud bucket.
+            For Humans, Applications, and AI Agents. Turn a file, folder, or stream into a shareable link, without first uploading it to cloud storage.
           </p>
           <div class="hero-actions">
             <div class="cmd-line">
@@ -306,7 +305,7 @@ ffl download "$LINK" --resume</code></pre>
             <li>
               <h3 data-i18n="embedTitle">Inside your own app</h3>
               <p data-i18n="embedDesc">Structured events and host-provided file sources let you build transfers into your product. Your app owns the interface; ffl handles delivery.</p>
-              <a class="ext" href="https://github.com/nuwainfo/ffl/wiki/Embedded-Mode-%26-Event-Hooks" data-i18n="embedLink">Embedded mode guide</a>
+              <a class="ext" href="https://github.com/nuwainfo/ffl/blob/main/docs/EmbeddedModeAndEventHooks.md" data-i18n="embedLink">Embedded mode guide</a>
             </li>
           </ul>
         </div>
@@ -351,7 +350,7 @@ ffl download "$LINK" --resume</code></pre>
     <footer class="footer wrap">
       <p class="footer-line" data-i18n="footerTagline">From your machine to whatever comes next.</p>
       <div class="footer-meta">
-        <span data-i18n="footerLicense">FastFileLink CLI. Apache-2.0 core.</span>
+        <span data-i18n="footerLicense">FastFileLink. Apache-2.0 core.</span>
         <a class="ext" href="https://github.com/nuwainfo/ffl/releases" data-i18n="footerReleases">Releases</a>
         <a class="ext" href="https://github.com/nuwainfo/ffl/blob/main/SECURITY.md" data-i18n="footerSecurity">Security</a>
         <a class="ext" href="https://fastfilelink.com" data-i18n="footerProduct">FastFileLink</a>

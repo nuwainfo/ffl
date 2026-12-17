@@ -27,6 +27,10 @@ for (const [language, { resource, html }] of Object.entries(languages)) {
     await page.goto(`?lang=${language}`);
     await expect(page.locator("html")).toHaveAttribute("lang", html);
     await expect(page).toHaveTitle(resource.pageTitle);
+    await expect(page.locator("#hero-title")).toHaveText(resource.heroTitle);
+    await expect(page.locator('meta[name="description"]')).toHaveAttribute("content", resource.pageDescription);
+    await expect(page.locator('meta[property="og:title"]')).toHaveAttribute("content", resource.pageTitle);
+    await expect(page.locator('meta[property="og:description"]')).toHaveAttribute("content", resource.socialDescription);
     // Elements with an id are driven by state (tabs, film); the rest must match the resource.
     const translated = await page
       .locator("[data-i18n]:not([id])")

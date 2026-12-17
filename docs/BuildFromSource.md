@@ -48,14 +48,8 @@ dist\CLI\windows\ffl.exe --help
 
 The output is `dist/CLI/windows/ffl.exe`. The script installs dependencies into the named build environment.
 
-## Build tests
+## Verify the build
 
-With Python, setuptools and wheel installed:
-
-```bash
-python -m unittest tests.BuildPackagingTest
-```
-
-The regression tests exercise requirements filename selection, the shared build entry points, wheel packaging from an arbitrary checkout directory, isolation from neighboring files, and runtime preparation without commercial addons. For each native target, run the generated executable's `--help` and `--version`, then perform a LAN share/download and verify the downloaded bytes.
+For each native target, run the generated executable's `--help` and `--version`, then perform a LAN share/download and verify the downloaded bytes.
 
 The APE executable (`ffl.com` / `fflo.com`) uses a separate Cosmopolitan build toolchain.

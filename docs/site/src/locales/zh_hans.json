@@ -1,7 +1,7 @@
 {
-  "pageTitle": "ffl — 为人与 AI 代理传递文件",
-  "pageDescription": "把文件、文件夹或数据流变成一个链接。人用浏览器打开，AI 代理通过 CLI 或 MCP 获取。原生 TCP/QUIC P2P、WebRTC 与中继备援，无需先上传到云存储。",
-  "socialDescription": "一个链接。人用浏览器打开，AI 代理获取后继续工作。文件从你的电脑直接送到对方手上。",
+  "pageTitle": "FastFileLink — 可移植的数据交付层",
+  "pageDescription": "面向人、应用和 AI 代理的可移植数据交付层。把文件、文件夹或数据流变成链接，支持原生 TCP/QUIC P2P、WebRTC 和 HTTP(S) 中继备援，无需先上传到云存储。",
+  "socialDescription": "面向人、应用和 AI 代理。用同一套传输引擎把文件、文件夹或数据流变成链接，无需先上传到云存储。",
   "skip": "跳到主要内容",
   "navLabel": "主导航",
   "navHandoffs": "交接方式",
@@ -19,8 +19,8 @@
   "accent_violet": "紫色",
   "accent_graphite": "石墨灰",
 
-  "heroTitle": "为人与 AI 代理传递文件。",
-  "heroDesc": "把文件、文件夹或数据流变成一个链接。人用浏览器打开，AI 代理获取后继续工作。文件从你的电脑直接送到对方，不经过云存储桶。",
+  "heroTitle": "可移植的数据交付层",
+  "heroDesc": "为人、应用和 AI 代理而设计。把文件、文件夹或数据流变成可分享的链接，无需先上传到云存储。",
   "heroInstall": "在发送端安装",
   "heroSource": "GitHub 源代码",
   "heroNote": "直接分享免费，无需账号，核心采用 Apache-2.0 许可。",
@@ -68,7 +68,7 @@
   "fRelay": "HTTPS 中继",
   "fCipher": "中继只看到密文",
   "fDelivered": "已送达",
-  "fEnd": "为人与 AI 代理传递文件。",
+  "fEnd": "可移植的数据交付层",
 
   "handoffTitle": "一行命令，交给任何收件人。",
   "handoffDesc": "一本相册、一个构建产物、一个模型检查点。发送端运行同一条命令，区别只在于谁来取件。",
@@ -150,7 +150,7 @@
   "faq4A": "都不是。ffl 是传输层。你的代理主程序或编排系统决定传什么、传递链接并管理进程。--watch 会在新子文件夹稳定后发布，不会镜像同步修改或删除。",
 
   "footerTagline": "从你的电脑出发，交给下一步。",
-  "footerLicense": "FastFileLink CLI，核心采用 Apache-2.0 许可。",
+  "footerLicense": "FastFileLink，核心采用 Apache-2.0 许可。",
   "footerReleases": "版本发布",
   "footerSecurity": "安全",
   "footerProduct": "FastFileLink"
