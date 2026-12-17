@@ -1,7 +1,7 @@
 {
-  "pageTitle": "ffl — Transfer for humans and agents",
-  "pageDescription": "Turn a file, folder, or stream into a link. A person opens it in a browser; an agent fetches it with the CLI or MCP. Native TCP/QUIC P2P, WebRTC, and relay fallback. No cloud-storage upload required.",
-  "socialDescription": "One link. A person opens it in a browser, an agent fetches it and keeps working. The bytes go from your machine to theirs.",
+  "pageTitle": "FastFileLink — The Portable Data Delivery Layer",
+  "pageDescription": "The portable data delivery layer for humans, applications, and AI agents. Turn files, folders, and streams into links with native TCP/QUIC P2P, WebRTC, and HTTP(S) relay fallback. No cloud-storage upload required.",
+  "socialDescription": "For Humans, Applications, and AI Agents. One transfer engine turns files, folders, and streams into links without a required cloud-storage upload.",
   "skip": "Skip to content",
   "navLabel": "Main",
   "navHandoffs": "Handoffs",
@@ -19,8 +19,8 @@
   "accent_violet": "Violet",
   "accent_graphite": "Graphite",
 
-  "heroTitle": "Transfer for humans and agents.",
-  "heroDesc": "Turn a file, folder, or stream into a link. A person opens it in a browser. An agent fetches it and keeps working. The bytes go from your machine to theirs, not through a cloud bucket.",
+  "heroTitle": "The Portable Data Delivery Layer",
+  "heroDesc": "For Humans, Applications, and AI Agents. Turn a file, folder, or stream into a shareable link, without first uploading it to cloud storage.",
   "heroInstall": "Install on the sender",
   "heroSource": "Source on GitHub",
   "heroNote": "Free direct sharing. No account. Apache-2.0 core.",
@@ -68,7 +68,7 @@
   "fRelay": "HTTPS relay",
   "fCipher": "Relay sees ciphertext",
   "fDelivered": "Delivered",
-  "fEnd": "Transfer for humans and agents.",
+  "fEnd": "The Portable Data Delivery Layer",
 
   "handoffTitle": "One command. Any kind of recipient.",
   "handoffDesc": "A photo album, a build artifact, a model checkpoint. The sender runs the same command; what changes is who picks it up.",
@@ -150,7 +150,7 @@
   "faq4A": "Neither. ffl is the transfer layer. Your agent host or orchestrator decides what to send, passes the link, and manages processes. --watch publishes new child folders once they settle; it doesn't mirror edits or deletions.",
 
   "footerTagline": "From your machine to whatever comes next.",
-  "footerLicense": "FastFileLink CLI. Apache-2.0 core.",
+  "footerLicense": "FastFileLink. Apache-2.0 core.",
   "footerReleases": "Releases",
   "footerSecurity": "Security",
   "footerProduct": "FastFileLink"

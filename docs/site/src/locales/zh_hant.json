@@ -1,7 +1,7 @@
 {
-  "pageTitle": "ffl — 為人與 AI 代理傳遞檔案",
-  "pageDescription": "把檔案、資料夾或串流變成一個連結。人用瀏覽器開啟，AI 代理透過 CLI 或 MCP 取得。原生 TCP/QUIC P2P、WebRTC 與中繼備援，無須先上傳至雲端儲存空間。",
-  "socialDescription": "一個連結。人用瀏覽器開啟，AI 代理取得後繼續工作。檔案從你的電腦直接送到對方手上。",
+  "pageTitle": "FastFileLink — 可攜式資料交付層",
+  "pageDescription": "為人、應用程式與 AI 代理打造的可攜式資料交付層。將檔案、資料夾或串流轉為連結，支援原生 TCP/QUIC P2P、WebRTC 與 HTTP(S) 中繼備援，無須先上傳至雲端儲存空間。",
+  "socialDescription": "為人、應用程式與 AI 代理而設計。用同一套傳輸引擎將檔案、資料夾或串流轉為連結，無須先上傳至雲端儲存空間。",
   "skip": "跳至主要內容",
   "navLabel": "主要導覽",
   "navHandoffs": "交接方式",
@@ -19,8 +19,8 @@
   "accent_violet": "紫色",
   "accent_graphite": "石墨灰",
 
-  "heroTitle": "為人與 AI 代理傳遞檔案。",
-  "heroDesc": "把檔案、資料夾或串流變成一個連結。人用瀏覽器開啟，AI 代理取得後繼續工作。檔案從你的電腦直接送到對方，不經過雲端儲存桶。",
+  "heroTitle": "可攜式資料交付層",
+  "heroDesc": "為人、應用程式與 AI 代理而設計。將檔案、資料夾或串流轉為可分享的連結，無須先上傳至雲端儲存空間。",
   "heroInstall": "在傳送端安裝",
   "heroSource": "GitHub 原始碼",
   "heroNote": "直接分享免費，無須帳號，核心採 Apache-2.0 授權。",
@@ -68,7 +68,7 @@
   "fRelay": "HTTPS 中繼",
   "fCipher": "中繼只看到密文",
   "fDelivered": "已送達",
-  "fEnd": "為人與 AI 代理傳遞檔案。",
+  "fEnd": "可攜式資料交付層",
 
   "handoffTitle": "一行指令，交給任何收件者。",
   "handoffDesc": "一本相簿、一份建置產物、一個模型檢查點。傳送端執行同一個指令，差別只在誰來取件。",
@@ -150,7 +150,7 @@
   "faq4A": "都不是。ffl 是傳輸層。你的代理主程式或協調系統決定傳送什麼、傳遞連結並管理程序。--watch 會在新子資料夾穩定後發布，不會鏡像同步修改或刪除。",
 
   "footerTagline": "從你的電腦出發，交給下一步。",
-  "footerLicense": "FastFileLink CLI，核心採 Apache-2.0 授權。",
+  "footerLicense": "FastFileLink，核心採 Apache-2.0 授權。",
   "footerReleases": "版本發布",
   "footerSecurity": "安全性",
   "footerProduct": "FastFileLink"

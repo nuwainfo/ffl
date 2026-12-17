@@ -541,6 +541,7 @@ class BrowserTestBase(FastFileLinkTestBase):
         geckoDriverPath = self._geckoDriverPath
 
         firefoxOptions = FirefoxOptions()
+        firefoxOptions.add_argument('-no-remote')
         if self._isHeadlessEnabled():
             firefoxOptions.add_argument('--headless')
 

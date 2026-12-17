@@ -1,6 +1,6 @@
-# ffl CLI website
+# FastFileLink Platform website
 
-A static, responsive site for **Transfer for humans and agents**, built around the README's
+A static, responsive site for **FastFileLink — The Portable Data Delivery Layer**, built around the README's
 "digital courier" idea: a file handoff is a parcel with a waybill. It is published to GitHub Pages
 automatically; see [Deploy](#deploy).
 

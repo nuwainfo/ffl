@@ -40,7 +40,9 @@ setup(
     version=PUBLIC_VERSION,
     packages=find_packages(),
     package_data={
-        "FileShare": ["static/**/*","addons/impl/assets/**/*"],
+        "FileShare": ["static/**/*","addons/impl/assets/**/*"] + (
+            ["locales/**/*"] if os.environ.get("FFL_PUBLIC_WHEEL") == "1" else []
+        ),
     },
     entry_points={
         "console_scripts": ["ffl=FileShare.FFL:main"],

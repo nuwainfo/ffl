@@ -69,8 +69,12 @@ packageData = [
 ]
 
 if sys.platform == 'win32':
-    import wx
-    packageData.append((os.path.join(os.path.dirname(wx.__file__), 'WebView2Loader.dll'), 'wx'))
+    try:
+        import wx
+    except ImportError:
+        pass
+    else:
+        packageData.append((os.path.join(os.path.dirname(wx.__file__), 'WebView2Loader.dll'), 'wx'))
 
 featuresSupported = True
 
@@ -423,7 +427,7 @@ def editELF(inputFile, outputFile):
     binary.write(outputFile)
 
 
-def cleanPyappEnv(targetDir: str = None):
+def cleanPyappEnv(targetDir: str = None, keepRuntime: bool = False):
     system = platform.system()
 
     if system in ["Linux", "Darwin"] and targetDir:
@@ -434,7 +438,11 @@ def cleanPyappEnv(targetDir: str = None):
         print(f"cleaning {targetDir}")
     else:
         envRoot = Path(sys.prefix).resolve()
-        targetDir = Path(os.getcwd()) / (envRoot.name + "_copy")
+        targetDir = (Path(targetDir).resolve() if targetDir else
+                     Path(os.getcwd()) / (envRoot.name + "_copy"))
+                     
+        if targetDir == envRoot or envRoot in targetDir.parents:
+            raise ValueError("Runtime copy must be outside the source environment")
 
         print(f"Copy {envRoot} to {targetDir}")
 
@@ -444,6 +452,9 @@ def cleanPyappEnv(targetDir: str = None):
 
         shutil.copytree(envRoot, targetDir)
         print("Copy finish.")
+
+    if keepRuntime:
+        return
 
     if system == "Windows":
         deleteFiles = Path(__file__).parent.parent / "dist" / "CLI" / "windows" / "DeleteFiles.txt"
@@ -525,14 +536,19 @@ class CLIHandler:
     """Command line interface handler"""
 
     def __init__(self):
-        self.writer = PayloadWriter(verbose=True, printOut=True)
-        self.reader = PayloadReader(verbose=True, printOut=True)
+        # Preserve full-source payload initialization; public runtime commands
+        # do not need the optional Features addon.
+        self.writer = PayloadWriter(verbose=True, printOut=True) if featuresSupported else None
+        self.reader = PayloadReader(verbose=True, printOut=True) if featuresSupported else None
 
     def handleWriteCommand(self, args: argparse.Namespace) -> None:
         """Handle write command from CLI"""
         if args.edit_elf:
             editELF(inputFile=args.edit_elf, outputFile=args.output)
         else:
+            if self.writer is None:
+                raise RuntimeError("Writing feature payloads requires the Features addon")
+                
             enableCompression = not args.noCompress
             self.writer.writePayload(
                 inputPath=args.input,
@@ -546,6 +562,9 @@ class CLIHandler:
 
     def handleReadCommand(self, args: argparse.Namespace) -> None:
         """Handle read command from CLI"""
+        if self.reader is None:
+            raise RuntimeError("Reading feature payloads requires the Features addon")
+            
         payload = self.reader.readPayload(
             inputPath=args.input, sectionName=args.section, secret=args.secret, outputPath=args.output
         )
@@ -560,7 +579,7 @@ class CLIHandler:
 
     def handlePyappCommand(self, args: argparse.Namespace) -> None:
         if args.pyappCommand == "clean":
-            cleanPyappEnv(targetDir=args.target_dir)
+            cleanPyappEnv(targetDir=args.target_dir, keepRuntime=args.keep_runtime)
         elif args.pyappCommand == "compress":
             compressPyappEnv(targetDir=args.targetDir)
         else:
@@ -613,8 +632,10 @@ def createArgumentParser() -> argparse.ArgumentParser:
     pyappSubparsers = pyappParser.add_subparsers(dest="pyappCommand", required=True)
 
     # pyapp clean
-    pyappSubparsers.add_parser("clean", help="Copy python env to work folder and clean it") \
-        .add_argument("--target-dir", help="Linux: specify target folder to clean")
+    cleanParser = pyappSubparsers.add_parser("clean", help="Prepare the Python runtime")
+    cleanParser.add_argument("--target-dir", help="Runtime directory (copy destination on Windows)")
+    cleanParser.add_argument("--keep-runtime", action="store_true",
+                             help="Keep the complete Python runtime")
 
     # pyapp compress
     pyappSubparsers.add_parser("compress", help="Compress python env folder") \

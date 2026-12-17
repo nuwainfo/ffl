@@ -161,7 +161,7 @@ cd dist
 .\BuildCLI.bat ffl
 ```
 
-The build scripts install the required Python dependencies and produce native executables under `dist/CLI/linux/`, `dist/CLI/darwin/`, or `dist/CLI/windows/`, respectively. For a ready-to-run open-source APE build, download `fflo.com` from the releases.
+The build scripts install the required Python dependencies and produce native executables under `dist/CLI/linux/`, `dist/CLI/darwin/`, or `dist/CLI/windows/`, respectively. See [Build native executables](docs/BuildFromSource.md) for platform-specific prerequisites and verification steps. For a ready-to-run open-source APE build, download `fflo.com` from the releases.
 
 ### 🔐 Verifying Integrity (Optional)
 
